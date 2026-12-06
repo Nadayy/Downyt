@@ -40,8 +40,7 @@ pasando:
 
 El programa lee el título y el tamaño de cada video antes de bajarlo,
 y mientras baja mira el tamaño del archivo que está descargando para
-calcular el porcentaje real. Y descarga más rápido que antes: baja
-los trozos del audio en paralelo.
+calcular el porcentaje real. Baja los trozos del audio en paralelo.
 
 ## Subcarpetas
 
@@ -220,8 +219,8 @@ While downloading, the status box always says what is happening:
 
 The program reads each video's title and size before downloading
 it, and while downloading it watches the size of the file being
-downloaded to work out the real percentage. And it downloads
-faster than before: it downloads the audio chunks in parallel.
+downloaded to work out the real percentage. It downloads the audio
+chunks in parallel.
 
 ## Subfolders
 
