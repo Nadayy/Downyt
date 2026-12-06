@@ -5,7 +5,7 @@
 // (si faltan o están rotos, el programa ofrece descargarlos de nuevo).
 // Uso con teclado y NVDA: Tab recorre enlace, Descargar, Opciones,
 // Cancelar y el cuadro de estado. El cuadro de estado es de una sola
-// línea para que Tab y Mayús+Tab pasen por él sin atascarse.
+// línea para que Tab y Mayús+Tab pasen por él como por cualquier otro control.
 // El título de la ventana muestra el porcentaje mientras descarga y
 // la versión del programa cuando no hay nada en curso.
 // El estado en directo no depende solo de la salida de yt-dlp: antes
@@ -14,7 +14,7 @@
 // calcular el porcentaje real, aunque la salida de yt-dlp llegue
 // tarde por el búfer de Python.
 // La descarga usa --concurrent-fragments 4: baja los trozos del
-// audio en paralelo y va más rápido.
+// audio en paralelo.
 // Al terminar una descarga, los controles de entrada desaparecen y
 // solo quedan el estado y las opciones: Abrir archivo, Abrir carpeta
 // y Descargar más. "Descargar más" devuelve la pantalla de entrada.
@@ -80,7 +80,7 @@
 #define WM_APP_PROGRESO (WM_APP + 1)  // wParam = porcentaje (-1 = sin cambio), lParam = char* (hay que liberarlo con free)
 #define WM_APP_FIN      (WM_APP + 2)  // wParam = 1 éxito / 0 error, lParam = char* mensaje (hay que liberarlo con free)
 
-static const char* VERSION_APP = "1.0.2";
+static const char* VERSION_APP = "1.0.3";
 static const char* URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 static const char* URL_FFMPEG_ZIP = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 static const char* URL_API_ACTUALIZACIONES = "https://api.github.com/repos/Nadayy/Downyt/releases/latest";
@@ -249,7 +249,7 @@ struct Textos {
 };
 
 static const Textos TEXTOS_ES = {
-    "Downyt 1.0.2",
+    "Downyt 1.0.3",
     "Enlace de YouTube:",
     "Descargar",
     "Opciones",
@@ -319,7 +319,7 @@ static const Textos TEXTOS_ES = {
 };
 
 static const Textos TEXTOS_EN = {
-    "Downyt 1.0.2",
+    "Downyt 1.0.3",
     "YouTube link:",
     "Download",
     "Options",
@@ -1147,6 +1147,7 @@ static std::vector<InfoVideo> ObtenerInfo(const std::string& url) {
     std::vector<InfoVideo> info;
     std::vector<std::string> lineas;
     std::string args = "--no-warnings --skip-download --yes-playlist"
+        " -f bestaudio"
         " --print \"DOWNYT_INFO\t%(title)s\t%(filesize_approx)s\""
         " \"" + url + "\"";
     if (!CapturarYtDlp(args, lineas)) return info;
@@ -1398,19 +1399,29 @@ static int ContarMp3Desde(const FILETIME& desde) {
 }
 
 // Publica el progreso real aunque la salida de yt-dlp llegue tarde:
-// cada 250 ms mira el tamaño del archivo .part que está bajando y lo
+// cada 100 ms mira el tamaño del archivo .part que está bajando y lo
 // compara con el tamaño total leído antes de bajar. Solo publica si
 // el porcentaje sube, para no pelearse con el lector de la salida
-// de yt-dlp cuando esa sí llega en directo.
+// de yt-dlp cuando esa sí llega en directo. Cuando el .part
+// desaparece y el MP3 aún no está, es que ffmpeg está convirtiendo.
 static DWORD WINAPI HiloPoller(LPVOID) {
+    int ultimoEnlace = -1;
+    int ultimoIdx = -1;
+    bool vioPart = false;
     while (g_pollerActivo && !g_cancelar) {
         if (g_enDescarga && !g_infoVideos.empty()) {
             int idx = ContarMp3Desde(g_inicioEnlace); // video en curso (0 = primero)
             if (idx < 0) idx = 0;
             if (idx >= (int)g_infoVideos.size()) idx = (int)g_infoVideos.size() - 1;
+            if (g_enlaceActual != ultimoEnlace || idx != ultimoIdx) {
+                ultimoEnlace = g_enlaceActual;
+                ultimoIdx = idx;
+                vioPart = false;
+            }
             std::string rutaPart, carpetaPart;
             unsigned long long tamPart = 0;
             if (ParteActual(rutaPart, tamPart, carpetaPart)) {
+                vioPart = true;
                 if (g_nombreLista.empty() && carpetaPart != g_carpeta) {
                     size_t p = carpetaPart.find_last_of("\\/");
                     if (p != std::string::npos && p + 1 < carpetaPart.size())
@@ -1428,9 +1439,13 @@ static DWORD WINAPI HiloPoller(LPVOID) {
                         PostProgreso(pct, ConstruirEstado());
                     }
                 }
+            } else if (vioPart && g_pctActual < 100) {
+                // Ya bajó del todo y ffmpeg está convirtiendo a MP3.
+                g_pctActual = 100;
+                PostProgreso(100, g_T->convirtiendo);
             }
         }
-        Sleep(250);
+        Sleep(100);
     }
     return 0;
 }
