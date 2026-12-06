@@ -106,8 +106,7 @@ En **Opciones** hay dos botones más:
   GitHub (repositorio Nadayy/Downyt). Si la hay, pregunta si quieres
   abrir la página de descarga. Si no hay conexión o el repositorio
   todavía no existe, avisa de que no se pudo comprobar.
-- **Donar para apoyar el desarrollo**: abre la página de Ko-fi de la autora (ko-fi.com/naday)
-  en el navegador.
+- **Donar para apoyar el desarrollo**: si te gusta Downyt, puedes invitarle un café a la autora en Ko-fi (ko-fi.com/naday).
 
 ## Tema claro y oscuro
 
@@ -141,7 +140,7 @@ El botón **Opciones** abre una ventana con seis cosas:
 - **Calidad MP3**: 128, 192, 256 o 320 kbps (por defecto 192).
 - **Idioma**: Español o English (se aplica al momento).
 - **Tema**: Sistema, Claro u Oscuro (se aplica al momento).
-- **Donar para apoyar el desarrollo**: abre la página de Ko-fi en el navegador.
+- **Donar para apoyar el desarrollo**: si te gusta Downyt, puedes invitarle un café a la autora en Ko-fi.
 - **Buscar actualizaciones**: comprueba si hay una versión nueva.
 
 Los ajustes se guardan en el archivo `Downyt.ini`, junto al `.exe`.
@@ -286,8 +285,7 @@ In **Options** there are two more buttons:
   whether to open the download page. If there is no connection or
   the repository does not exist yet, it says the check could not
   be done.
-- **Donate to support development**: opens the author's Ko-fi page (ko-fi.com/naday) in
-  the browser.
+- **Donate to support development**: if you like Downyt, you can buy the author a coffee on Ko-fi (ko-fi.com/naday).
 
 ## Light and dark theme
 
@@ -320,7 +318,7 @@ The **Options** button opens a window with six things:
 - **MP3 quality**: 128, 192, 256 or 320 kbps (192 by default).
 - **Language**: Español or English (applies immediately).
 - **Theme**: System, Light or Dark (applies immediately).
-- **Donate to support development**: opens the Ko-fi page in the browser.
+- **Donate to support development**: if you like Downyt, you can buy the author a coffee on Ko-fi.
 - **Check for updates**: checks whether a new version is available.
 
 Settings are saved in the `Downyt.ini` file, next to the `.exe`.
