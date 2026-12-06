@@ -63,9 +63,8 @@ Toda la ventana se puede usar solo con el teclado:
 - **Enter** en el cuadro de enlace empieza la descarga directamente.
 - El cuadro de estado es de solo lectura y está en el recorrido de Tab:
   al llegar a él, NVDA lee el estado actual de la descarga. Es de una
-  sola línea a propósito: con el cuadro multilínea de antes, Tab y
-  Mayús+Tab se atascaban en él; de una línea, se pasa por él como por
-  cualquier otro control.
+  sola línea, así que Tab y Mayús+Tab pasan por él como por cualquier
+  otro control.
 - El título de la ventana muestra el porcentaje mientras descarga
   (por ejemplo: "Downyt - 45%").
 - La ventana de Opciones también se recorre con Tab: carpeta,
@@ -241,9 +240,8 @@ The whole window can be used with the keyboard only:
   and the three after-download buttons.
 - **Enter** in the link field starts the download directly.
 - The status box is read-only and is in the Tab order: when you reach
-  it, NVDA reads the current download status. It is single-line on
-  purpose: with the old multiline box, Tab and Shift+Tab got stuck in
-  it; as a single line, you move through it like any other control.
+  it, NVDA reads the current download status. It is single-line, so Tab
+  and Shift+Tab move through it like any other control.
 - The window title shows the percentage while downloading
   (for example: "Downyt - 45%").
 - The Options window is also Tab navigable: folder, **Browse...**,
