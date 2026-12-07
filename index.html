@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downyt — Download YouTube audio as MP3</title>
+<meta name="description" content="Downyt is a small free Windows app that downloads YouTube audio as MP3. Spanish and English, accessible.">
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    line-height: 1.6;
+    background: #fafafa;
+    color: #1a1a1a;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #161616; color: #f0f0f0; }
+    .card { background: #222; border-color: #444; }
+    a.button-secondary { border-color: #888; color: #f0f0f0; }
+    .lang button[aria-pressed="true"] { background: #f0f0f0; color: #161616; }
+  }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  header { text-align: center; margin-bottom: 2rem; }
+  .lang { display: flex; justify-content: center; gap: 0.5rem; margin-bottom: 1.5rem; }
+  .lang button {
+    font: inherit; cursor: pointer;
+    padding: 0.35rem 0.9rem; border-radius: 999px;
+    border: 1px solid #888; background: transparent; color: inherit;
+  }
+  .lang button[aria-pressed="true"] { background: #1a1a1a; color: #fff; }
+  h1 { font-size: 2.75rem; margin: 0.25rem 0 0.5rem; letter-spacing: -0.02em; }
+  .tagline { font-size: 1.2rem; margin: 0 0 0.5rem; }
+  .simple { font-size: 1.05rem; margin: 0 0 1.75rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; margin-bottom: 0.5rem; }
+  a.button {
+    display: inline-block; text-decoration: none; font-weight: 600;
+    padding: 0.8rem 1.6rem; border-radius: 0.6rem;
+  }
+  a.button-primary { background: #1a7a3a; color: #fff; }
+  a.button-primary:hover, a.button-primary:focus { background: #14602e; }
+  a.button-secondary { border: 2px solid #1a1a1a; color: inherit; }
+  .note { text-align: center; font-size: 0.9rem; opacity: 0.8; margin: 0 0 2.5rem; }
+  h2 { font-size: 1.35rem; margin: 2rem 0 0.75rem; }
+  ul { padding-left: 1.25rem; margin: 0 0 1rem; }
+  li { margin-bottom: 0.35rem; }
+  .card {
+    border: 1px solid #ddd; border-radius: 0.6rem;
+    padding: 1rem 1.25rem; background: #fff; margin-top: 1rem;
+  }
+  footer { margin-top: 3rem; font-size: 0.9rem; text-align: center; opacity: 0.85; }
+  footer a { color: inherit; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #1a7a3a; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <nav class="lang" aria-label="Language / Idioma">
+      <button type="button" id="btn-en" aria-pressed="true">English</button>
+      <button type="button" id="btn-es" aria-pressed="false">Español</button>
+    </nav>
+    <h1>Downyt</h1>
+    <p class="tagline" data-en="Small Windows app that downloads YouTube audio as MP3." data-es="Una pequeña app para Windows que descarga audio de YouTube como MP3.">Small Windows app that downloads YouTube audio as MP3.</p>
+    <p class="simple" data-en="Paste a link. Press Download. That's it." data-es="Pega un enlace. Presiona Descargar. Eso es todo.">Paste a link. Press Download. That's it.</p>
+    <div class="actions">
+      <a class="button button-primary" href="https://github.com/Nadayy/Downyt/releases/latest/download/Downyt.exe" data-en="Download Downyt for Windows" data-es="Descargar Downyt para Windows">Download Downyt for Windows</a>
+      <a class="button button-secondary" href="https://ko-fi.com/naday" data-en="Buy me a coffee on Ko-fi" data-es="Invítame un café en Ko-fi">Buy me a coffee on Ko-fi</a>
+    </div>
+    <p class="note" data-en="Free · Windows 10 or later · No account needed" data-es="Gratis · Windows 10 o posterior · No necesitas cuenta">Free · Windows 10 or later · No account needed</p>
+  </header>
+
+  <main>
+    <h2 data-en="What it does" data-es="Qué hace">What it does</h2>
+    <ul>
+      <li data-en="Paste one link, or several separated by spaces" data-es="Pega un enlace, o varios separados por espacios">Paste one link, or several separated by spaces</li>
+      <li data-en="Choose your MP3 quality: 128, 192, 256 or 320 kbps" data-es="Elige la calidad de MP3: 128, 192, 256 o 320 kbps">Choose your MP3 quality: 128, 192, 256 or 320 kbps</li>
+      <li data-en="Playlists and channels get their own folder" data-es="Las listas y los canales se guardan en su propia carpeta">Playlists and channels get their own folder</li>
+      <li data-en="Checks for updates when you open it" data-es="Busca actualizaciones al abrirlo">Checks for updates when you open it</li>
+      <li data-en="Spanish and English, light and dark theme" data-es="Español e inglés, tema claro y oscuro">Spanish and English, light and dark theme</li>
+      <li data-en="Works with a screen reader" data-es="Funciona con lector de pantalla">Works with a screen reader</li>
+    </ul>
+
+    <div class="card">
+      <p data-en="The first time you use it, Downyt downloads the two small tools it needs (yt-dlp and ffmpeg) by itself. You don't have to install anything else." data-es="La primera vez que lo usas, Downyt descarga por sí mismo las dos herramientas pequeñas que necesita (yt-dlp y ffmpeg). No tienes que instalar nada más.">The first time you use it, Downyt downloads the two small tools it needs (yt-dlp and ffmpeg) by itself. You don't have to install anything else.</p>
+    </div>
+  </main>
+
+  <footer>
+    <p data-en="Downyt is free and open source." data-es="Downyt es gratis y de código abierto.">Downyt is free and open source.</p>
+    <p><a href="https://github.com/Nadayy/Downyt" data-en="See the code on GitHub" data-es="Mira el código en GitHub">See the code on GitHub</a></p>
+  </footer>
+</div>
+
+<script>
+  function setLang(lang) {
+    document.querySelectorAll("[data-en]").forEach(function (el) {
+      el.textContent = el.dataset[lang];
+    });
+    document.documentElement.lang = lang;
+    document.getElementById("btn-en").setAttribute("aria-pressed", lang === "en" ? "true" : "false");
+    document.getElementById("btn-es").setAttribute("aria-pressed", lang === "es" ? "true" : "false");
+  }
+  document.getElementById("btn-en").addEventListener("click", function () { setLang("en"); });
+  document.getElementById("btn-es").addEventListener("click", function () { setLang("es"); });
+  if (navigator.language && navigator.language.toLowerCase().indexOf("es") === 0) {
+    setLang("es");
+  }
+</script>
+</body>
+</html>
