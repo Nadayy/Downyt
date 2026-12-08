@@ -3,21 +3,23 @@
 // Interfaz en español e inglés, API Win32, C++17. Sin librerías externas.
 // Usa yt-dlp.exe y ffmpeg.exe que deben estar junto a este .exe
 // (si faltan o están rotos, el programa ofrece descargarlos de nuevo).
-// Uso con teclado y NVDA: Tab recorre enlace, Descargar, Opciones,
-// Cancelar y el cuadro de estado. El cuadro de estado es de una sola
-// línea para que Tab y Mayús+Tab pasen por él como por cualquier otro control.
-// El título de la ventana muestra el porcentaje mientras descarga y
-// la versión del programa cuando no hay nada en curso.
-// El estado en directo no depende solo de la salida de yt-dlp: antes
-// de bajar, el programa lee el título y el tamaño de cada video, y un
-// hilo aparte mira el tamaño del archivo .part que está bajando para
-// calcular el porcentaje real, aunque la salida de yt-dlp llegue
-// tarde por el búfer de Python.
+// Uso con teclado y NVDA: Tab recorre enlace, Descargar, Opciones y
+// Cancelar. El progreso solo se ve en el título de la ventana: qué se
+// está descargando, en qué número va y el porcentaje. El título nunca
+// lleva la versión; la versión se ve en Opciones > Acerca de.
+// El progreso no depende solo de la salida de yt-dlp: antes de bajar,
+// el programa lee el título y el tamaño de cada video, y un hilo aparte
+// mira el tamaño del archivo .part que está bajando para calcular el
+// porcentaje real, aunque la salida de yt-dlp llegue tarde por el
+// búfer de Python.
+// Idiomas: español, inglés, francés, alemán, árabe y chino. Los textos
+// se guardan en UTF-8 y se muestran con las funciones W de Windows,
+// así se ven bien en cualquier Windows, incluido Windows 7.
 // La descarga usa --concurrent-fragments 4: baja los trozos del
 // audio en paralelo.
 // Al terminar una descarga, los controles de entrada desaparecen y
-// solo quedan el estado y las opciones: Abrir archivo, Abrir carpeta
-// y Descargar más. "Descargar más" devuelve la pantalla de entrada.
+// solo quedan las opciones: Abrir archivo, Abrir carpeta y Descargar
+// más. "Descargar más" devuelve la pantalla de entrada.
 // Tema claro, oscuro o del sistema (Opciones > Tema).
 // Se pueden pegar varios enlaces separados por espacios para
 // descargarlos uno tras otro. Las listas de reproducción y los
@@ -55,10 +57,7 @@
 #define ID_BTN_DESCARGAR 102
 #define ID_BTN_CANCELAR  103
 #define ID_BTN_OPCIONES  104
-#define ID_BARRA         105
-#define ID_TXT_ESTADO    106
 #define ID_TXT_ENLACE    107
-#define ID_TXT_ESTADO_ETIQ 108
 #define ID_BTN_ABRIR_ARCHIVO 109
 #define ID_BTN_ABRIR_CARPETA 110
 #define ID_BTN_DESCARGAR_MAS 111
@@ -75,23 +74,27 @@
 #define ID_CFG_COMBO_TEMA  208
 #define ID_CFG_BTN_DONAR   209
 #define ID_CFG_BTN_ACTUALIZAR 210
+#define ID_CFG_BTN_ACERCA  211
+#define ID_CFG_BTN_REPORTAR 212
 
 // Mensajes propios entre el hilo de trabajo y la ventana principal.
 #define WM_APP_PROGRESO (WM_APP + 1)  // wParam = porcentaje (-1 = sin cambio), lParam = char* (hay que liberarlo con free)
 #define WM_APP_FIN      (WM_APP + 2)  // wParam = 1 éxito / 0 error, lParam = char* mensaje (hay que liberarlo con free)
+#define WM_APP_ACTUALIZACION (WM_APP + 3)  // lParam = DatosActualizacion* (hay que liberarlo con delete)
 
-static const char* VERSION_APP = "1.0.3";
+static const char* VERSION_APP = "1.0.4";
 static const char* URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 static const char* URL_FFMPEG_ZIP = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 static const char* URL_API_ACTUALIZACIONES = "https://api.github.com/repos/Nadayy/Downyt/releases/latest";
 static const char* URL_LANZAMIENTOS = "https://github.com/Nadayy/Downyt/releases/latest";
 static const char* URL_DONAR = "https://ko-fi.com/naday";
+static const char* URL_REPORTAR = "https://github.com/Nadayy/Downyt/issues/new";
 
 // Tamaño de la ventana principal: grande con los controles de entrada,
-// pequeña cuando solo quedan el estado y las opciones de después.
+// pequeña cuando solo quedan las opciones de después de la descarga.
 static const int ANCHO_VENTANA = 540;
-static const int ALTO_VENTANA_ENTRADA = 315;
-static const int ALTO_VENTANA_FIN = 185;
+static const int ALTO_VENTANA_ENTRADA = 230;
+static const int ALTO_VENTANA_FIN = 130;
 
 static HINSTANCE g_hInst = nullptr;
 static HWND g_hMain = nullptr;
@@ -101,9 +104,6 @@ static HWND g_hEditUrl = nullptr;
 static HWND g_hBtnDescargar = nullptr;
 static HWND g_hBtnCancelar = nullptr;
 static HWND g_hBtnOpciones = nullptr;
-static HWND g_hBarra = nullptr;
-static HWND g_hTxtEstadoEtiq = nullptr;
-static HWND g_hEstado = nullptr;
 static HWND g_hBtnAbrirArchivo = nullptr;
 static HWND g_hBtnAbrirCarpeta = nullptr;
 static HWND g_hBtnDescargarMas = nullptr;
@@ -120,10 +120,13 @@ enum TipoDescarga { T_VIDEO, T_LISTA, T_CANAL };
 static TipoDescarga g_tipoActual = T_VIDEO;
 static std::string g_nombreLista;     // nombre de la lista o del canal
 static std::string g_tituloCancion;   // título del video que suena ahora
+static std::string g_idVideo;         // identificador del video en curso, si no se conoce su título
 static int g_itemX = 0, g_itemY = 0;  // elemento actual de la lista/canal
 static int g_enlaceActual = 0;        // enlace actual de la cola
 static int g_totalEnlaces = 0;        // enlaces en total
 static int g_pctActual = -1;          // último porcentaje visto
+static int g_pctTitulo = -1;          // último porcentaje mostrado en el título (pegajoso)
+static long long g_totalBytes = -1;   // tamaño total del archivo en curso, leído de la línea "[download] ... of X"
 static std::string g_carpetaDescarga; // carpeta real de esta descarga (subcarpeta si hay)
 
 // Información leída antes de bajar (título y tamaño de cada video del
@@ -147,7 +150,7 @@ static volatile bool g_cancelar = false;
 // Configuración.
 static std::string g_carpeta;         // carpeta de descargas
 static int g_calidad = 192;           // calidad MP3 en kbps
-static std::string g_idioma = "es";   // "es" o "en"
+static std::string g_idioma = "es";   // "es" | "en" | "fr" | "de" | "ar" | "zh"
 static std::string g_tema = "system"; // "system" | "light" | "dark"
 
 // Controles de la ventana de configuración (se definen más abajo;
@@ -161,6 +164,8 @@ static HWND g_hCfgBtnAceptar = nullptr;
 static HWND g_hCfgBtnCancelar = nullptr;
 static HWND g_hCfgBtnDonar = nullptr;
 static HWND g_hCfgBtnActualizar = nullptr;
+static HWND g_hCfgBtnAcerca = nullptr;
+static HWND g_hCfgBtnReportar = nullptr;
 
 // Fuentes (Segoe UI, la fuente normal de Windows).
 static HFONT g_fuente = nullptr;
@@ -179,7 +184,7 @@ static bool g_sistemaOscuro = false;  // lo que dice Windows ahora mismo
 // ---------------------------------------------------------------------------
 
 struct Textos {
-    const char* titulo;
+    const char* titulo;          // "Downyt", igual en todos los idiomas
     const char* etiquetaEnlace;
     const char* btnDescargar;
     const char* btnOpciones;
@@ -187,8 +192,6 @@ struct Textos {
     const char* btnAbrirArchivo;
     const char* btnAbrirCarpeta;
     const char* btnDescargarMas;
-    const char* etiquetaEstado;
-    const char* fmtEstadoInicial;   // "Carpeta: %s  |  Calidad: %d kbps"
     const char* empezando;
     const char* empezandoDescarga;
     const char* descargandoYtDlp;
@@ -196,8 +199,7 @@ struct Textos {
     const char* extrayendoFfmpeg;
     const char* ytDlpDescargado;
     const char* ffmpegDescargado;
-    const char* fmtDescargando;     // "Descargando... %d%%"
-    const char* fmtElemento;        // "Descargando elemento %d de %d..."
+    const char* fmtDescargando;     // "Descargando..." (sin porcentaje: va en el título)
     const char* descargandoLista;
     const char* leyendoLista;
     const char* convirtiendo;
@@ -234,31 +236,34 @@ struct Textos {
     const char* rotoFfmpeg;
     const char* tituloRotoFfmpeg;
     const char* actualizando;
-    const char* hayActualizacion;   // "Hay una versión nueva: %s. ¿Abrir la página de descarga?"
+    const char* hayActualizacion;   // "Hay una versión nueva: %s. ¿Descargarla e instalarla ahora?"
     const char* tituloActualizacion;
     const char* sinActualizacion;
     const char* errorActualizacion;
-    const char* fmtVideo;           // "Descargando video: %s - %d%%"
-    const char* fmtLista;           // "Descargando lista de reproducción %s: %d de %d - %s (quedan %d)"
-    const char* fmtCanal;           // "Descargando canal %s: %d de %d - %s (quedan %d)"
-    const char* fmtVarios;          // "Varios videos, enlace %d de %d: %s"
-    const char* fmtListaSinNombre;  // "Descargando lista de reproducción: %d de %d, quedan %d"
-    const char* fmtCanalSinNombre;  // "Descargando canal: %d de %d, quedan %d"
-    const char* fmtListaSinCancion; // "Descargando lista de reproducción %s: %d de %d (quedan %d)"
-    const char* fmtCanalSinCancion; // "Descargando canal %s: %d de %d (quedan %d)"
+    const char* descargandoActualizacion;
+    const char* errorDescargaActualizacion;
+    const char* actualizacionLista;
+    const char* actualizacionEnDescarga;
+    const char* fmtVideo;           // "Descargando video: %s"
+    const char* fmtLista;           // "Descargando lista de reproducción %s: video %d de %d"
+    const char* fmtCanal;           // "Descargando canal %s: video %d de %d"
+    const char* fmtListaSinNombre;  // "Descargando lista de reproducción: video %d de %d"
+    const char* fmtCanalSinNombre;  // "Descargando canal: video %d de %d"
+    const char* btnAcerca;
+    const char* tituloAcerca;
+    const char* fmtAcerca;          // "Downyt %s\n\n..."
+    const char* btnReportar;
 };
 
 static const Textos TEXTOS_ES = {
-    "Downyt 1.0.3",
+    "Downyt",
     "Enlace de YouTube:",
     "Descargar",
     "Opciones",
     "Cancelar",
     "Abrir archivo",
     "Abrir carpeta",
-    "Descargar m\xE1s",
-    "Estado:",
-    "Carpeta: %s  |  Calidad: %d kbps",
+    "Descargar más",
     "Empezando...",
     "Empezando la descarga...",
     "Descargando yt-dlp...",
@@ -266,25 +271,24 @@ static const Textos TEXTOS_ES = {
     "Extrayendo ffmpeg...",
     "yt-dlp descargado.",
     "ffmpeg descargado.",
-    "Descargando... %d%%",
-    "Descargando elemento %d de %d...",
+    "Descargando...",
     "Descargando lista...",
-    "Leyendo la lista de reproducci\xF3n...",
+    "Leyendo la lista de reproducción...",
     "Convirtiendo a MP3...",
     "Leyendo el enlace de YouTube...",
-    "\xA1Listo! El MP3 est\xE1 en: %s",
+    "¡Listo! El MP3 está en: %s",
     "Cancelado.",
     "Cancelando...",
-    "Error al descargar. Revisa el enlace e int\xE9ntalo de nuevo.",
-    "No se pudo descargar yt-dlp. Revisa tu conexi\xF3n a internet.",
-    "No se pudo descargar ffmpeg. Revisa tu conexi\xF3n a internet.",
+    "Error al descargar. Revisa el enlace e inténtalo de nuevo.",
+    "No se pudo descargar yt-dlp. Revisa tu conexión a internet.",
+    "No se pudo descargar ffmpeg. Revisa tu conexión a internet.",
     "Pega un enlace de YouTube primero.",
     "Falta el enlace",
-    "Falta yt-dlp. \xBF" "Descargarlo ahora?",
+    "Falta yt-dlp. ¿Descargarlo ahora?",
     "Falta yt-dlp",
-    "Falta ffmpeg. \xBF" "Descargarlo ahora?",
+    "Falta ffmpeg. ¿Descargarlo ahora?",
     "Falta ffmpeg",
-    "Configuraci\xF3n",
+    "Configuración",
     "Carpeta de descargas:",
     "Examinar...",
     "Calidad MP3 (kbps):",
@@ -294,32 +298,37 @@ static const Textos TEXTOS_ES = {
     "Sistema",
     "Claro",
     "Oscuro",
-    "Elige la carpeta donde se guardar\xE1n los MP3:",
-    "Hay descargas en curso. \xBF" "Deseas cancelarlas y cerrar el programa?",
+    "Elige la carpeta donde se guardarán los MP3:",
+    "Hay descargas en curso. ¿Deseas cancelarlas y cerrar el programa?",
     "Descargas en curso",
     "Donar para apoyar el desarrollo",
     "Buscar actualizaciones",
-    "yt-dlp est\xE1 roto o no funciona. \xBF" "Descargarlo de nuevo?",
+    "yt-dlp está roto o no funciona. ¿Descargarlo de nuevo?",
     "yt-dlp roto",
-    "ffmpeg est\xE1 roto o no funciona. \xBF" "Descargarlo de nuevo?",
+    "ffmpeg está roto o no funciona. ¿Descargarlo de nuevo?",
     "ffmpeg roto",
     "Buscando actualizaciones...",
-    "Hay una versi\xF3n nueva: %s. \xBF" "Abrir la p\xE1gina de descarga?",
-    "Actualizaci\xF3n disponible",
-    "Ya tienes la versi\xF3n m\xE1s reciente.",
-    "No se pudo comprobar si hay actualizaciones. Revisa tu conexi\xF3n a internet.",
-    "Descargando video: %s - %d%%",
-    "Descargando lista de reproducci\xF3n %s: %d de %d - %s (quedan %d)",
-    "Descargando canal %s: %d de %d - %s (quedan %d)",
-    "Varios videos, enlace %d de %d: %s",
-    "Descargando lista de reproducci\xF3n: %d de %d, quedan %d",
-    "Descargando canal: %d de %d, quedan %d",
-    "Descargando lista de reproducci\xF3n %s: %d de %d (quedan %d)",
-    "Descargando canal %s: %d de %d (quedan %d)"
+    "Hay una versión nueva: %s. ¿Descargarla e instalarla ahora?",
+    "Actualización disponible",
+    "Ya tienes la versión más reciente.",
+    "No se pudo comprobar si hay actualizaciones. Revisa tu conexión a internet.",
+    "Descargando la actualización...",
+    "No se pudo descargar la actualización. ¿Abrir la página de descarga?",
+    "La actualización se descargó. Downyt se cerrará y se abrirá con la versión nueva.",
+    "Hay una descarga en curso. Espera a que termine o cancélala antes de actualizar.",
+    "Descargando video: %s",
+    "Descargando lista de reproducción %s: video %d de %d",
+    "Descargando canal %s: video %d de %d",
+    "Descargando lista de reproducción: video %d de %d",
+    "Descargando canal: video %d de %d",
+    "Acerca de",
+    "Acerca de Downyt",
+    "Downyt %s\n\nAplicación pequeña para Windows que descarga audio de YouTube como MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
+    "Reportar un problema"
 };
 
 static const Textos TEXTOS_EN = {
-    "Downyt 1.0.3",
+    "Downyt",
     "YouTube link:",
     "Download",
     "Options",
@@ -327,8 +336,6 @@ static const Textos TEXTOS_EN = {
     "Open file",
     "Open folder",
     "Download more",
-    "Status:",
-    "Folder: %s  |  Quality: %d kbps",
     "Starting...",
     "Starting the download...",
     "Downloading yt-dlp...",
@@ -336,8 +343,7 @@ static const Textos TEXTOS_EN = {
     "Extracting ffmpeg...",
     "yt-dlp downloaded.",
     "ffmpeg downloaded.",
-    "Downloading... %d%%",
-    "Downloading item %d of %d...",
+    "Downloading...",
     "Downloading playlist...",
     "Reading the playlist...",
     "Converting to MP3...",
@@ -374,26 +380,411 @@ static const Textos TEXTOS_EN = {
     "ffmpeg is broken or does not work. Download it again?",
     "ffmpeg broken",
     "Checking for updates...",
-    "A new version is available: %s. Open the download page?",
+    "A new version is available: %s. Download and install it now?",
     "Update available",
     "You already have the latest version.",
     "Could not check for updates. Check your internet connection.",
-    "Downloading video: %s - %d%%",
-    "Downloading playlist %s: %d of %d - %s (%d left)",
-    "Downloading channel %s: %d of %d - %s (%d left)",
-    "Several videos, link %d of %d: %s",
-    "Downloading playlist: %d of %d, %d left",
-    "Downloading channel: %d of %d, %d left",
-    "Downloading playlist %s: %d of %d (%d left)",
-    "Downloading channel %s: %d of %d (%d left)"
+    "Downloading the update...",
+    "Could not download the update. Open the download page?",
+    "The update downloaded. Downyt will close and reopen with the new version.",
+    "A download is in progress. Wait for it to finish or cancel it before updating.",
+    "Downloading video: %s",
+    "Downloading playlist %s: video %d of %d",
+    "Downloading channel %s: video %d of %d",
+    "Downloading playlist: video %d of %d",
+    "Downloading channel: video %d of %d",
+    "About",
+    "About Downyt",
+    "Downyt %s\n\nSmall Windows app that downloads YouTube audio as MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
+    "Report a problem"
+};
+
+static const Textos TEXTOS_FR = {
+    "Downyt",
+    "Lien YouTube :",
+    "Télécharger",
+    "Options",
+    "Annuler",
+    "Ouvrir le fichier",
+    "Ouvrir le dossier",
+    "Télécharger plus",
+    "Démarrage...",
+    "Démarrage du téléchargement...",
+    "Téléchargement de yt-dlp...",
+    "Téléchargement de ffmpeg...",
+    "Extraction de ffmpeg...",
+    "yt-dlp téléchargé.",
+    "ffmpeg téléchargé.",
+    "Téléchargement...",
+    "Téléchargement de la liste...",
+    "Lecture de la liste de lecture...",
+    "Conversion en MP3...",
+    "Lecture du lien YouTube...",
+    "Terminé ! Le MP3 est dans : %s",
+    "Annulé.",
+    "Annulation...",
+    "Erreur de téléchargement. Vérifiez le lien et réessayez.",
+    "Impossible de télécharger yt-dlp. Vérifiez votre connexion internet.",
+    "Impossible de télécharger ffmpeg. Vérifiez votre connexion internet.",
+    "Collez d'abord un lien YouTube.",
+    "Lien manquant",
+    "yt-dlp est manquant. Le télécharger maintenant ?",
+    "yt-dlp manquant",
+    "ffmpeg est manquant. Le télécharger maintenant ?",
+    "ffmpeg manquant",
+    "Paramètres",
+    "Dossier de téléchargement :",
+    "Parcourir...",
+    "Qualité MP3 (kbps) :",
+    "OK",
+    "Langue :",
+    "Thème :",
+    "Système",
+    "Clair",
+    "Sombre",
+    "Choisissez le dossier où les MP3 seront enregistrés :",
+    "Des téléchargements sont en cours. Voulez-vous les annuler et fermer le programme ?",
+    "Téléchargements en cours",
+    "Faire un don pour soutenir le développement",
+    "Rechercher des mises à jour",
+    "yt-dlp est cassé ou ne fonctionne pas. Le télécharger à nouveau ?",
+    "yt-dlp cassé",
+    "ffmpeg est cassé ou ne fonctionne pas. Le télécharger à nouveau ?",
+    "ffmpeg cassé",
+    "Recherche de mises à jour...",
+    "Une nouvelle version est disponible : %s. La télécharger et l'installer maintenant ?",
+    "Mise à jour disponible",
+    "Vous avez déjà la dernière version.",
+    "Impossible de vérifier les mises à jour. Vérifiez votre connexion internet.",
+    "Téléchargement de la mise à jour...",
+    "Impossible de télécharger la mise à jour. Ouvrir la page de téléchargement ?",
+    "La mise à jour a été téléchargée. Downyt va se fermer et se rouvrir avec la nouvelle version.",
+    "Un téléchargement est en cours. Attendez qu'il se termine ou annulez-le avant de mettre à jour.",
+    "Téléchargement de la vidéo : %s",
+    "Téléchargement de la liste %s : vidéo %d sur %d",
+    "Téléchargement de la chaîne %s : vidéo %d sur %d",
+    "Téléchargement de la liste : vidéo %d sur %d",
+    "Téléchargement de la chaîne : vidéo %d sur %d",
+    "À propos",
+    "À propos de Downyt",
+    "Downyt %s\n\nPetite application Windows qui télécharge l'audio YouTube en MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
+    "Signaler un problème"
+};
+
+static const Textos TEXTOS_DE = {
+    "Downyt",
+    "YouTube-Link:",
+    "Herunterladen",
+    "Optionen",
+    "Abbrechen",
+    "Datei öffnen",
+    "Ordner öffnen",
+    "Mehr herunterladen",
+    "Wird gestartet...",
+    "Download wird gestartet...",
+    "yt-dlp wird heruntergeladen...",
+    "ffmpeg wird heruntergeladen...",
+    "ffmpeg wird entpackt...",
+    "yt-dlp heruntergeladen.",
+    "ffmpeg heruntergeladen.",
+    "Wird heruntergeladen...",
+    "Playlist wird heruntergeladen...",
+    "Playlist wird gelesen...",
+    "Wird zu MP3 konvertiert...",
+    "YouTube-Link wird gelesen...",
+    "Fertig! Die MP3 ist in: %s",
+    "Abgebrochen.",
+    "Wird abgebrochen...",
+    "Download-Fehler. Überprüfen Sie den Link und versuchen Sie es erneut.",
+    "yt-dlp konnte nicht heruntergeladen werden. Überprüfen Sie Ihre Internetverbindung.",
+    "ffmpeg konnte nicht heruntergeladen werden. Überprüfen Sie Ihre Internetverbindung.",
+    "Fügen Sie zuerst einen YouTube-Link ein.",
+    "Link fehlt",
+    "yt-dlp fehlt. Jetzt herunterladen?",
+    "yt-dlp fehlt",
+    "ffmpeg fehlt. Jetzt herunterladen?",
+    "ffmpeg fehlt",
+    "Einstellungen",
+    "Download-Ordner:",
+    "Durchsuchen...",
+    "MP3-Qualität (kbps):",
+    "OK",
+    "Sprache:",
+    "Design:",
+    "System",
+    "Hell",
+    "Dunkel",
+    "Wählen Sie den Ordner, in dem die MP3s gespeichert werden:",
+    "Downloads laufen noch. Möchten Sie sie abbrechen und das Programm schließen?",
+    "Downloads laufen",
+    "Spenden, um die Entwicklung zu unterstützen",
+    "Nach Updates suchen",
+    "yt-dlp ist beschädigt oder funktioniert nicht. Erneut herunterladen?",
+    "yt-dlp beschädigt",
+    "ffmpeg ist beschädigt oder funktioniert nicht. Erneut herunterladen?",
+    "ffmpeg beschädigt",
+    "Es wird nach Updates gesucht...",
+    "Eine neue Version ist verfügbar: %s. Jetzt herunterladen und installieren?",
+    "Update verfügbar",
+    "Sie haben bereits die neueste Version.",
+    "Updates konnten nicht geprüft werden. Überprüfen Sie Ihre Internetverbindung.",
+    "Update wird heruntergeladen...",
+    "Das Update konnte nicht heruntergeladen werden. Download-Seite öffnen?",
+    "Das Update wurde heruntergeladen. Downyt wird geschlossen und mit der neuen Version neu geöffnet.",
+    "Ein Download läuft noch. Warten Sie, bis er fertig ist, oder brechen Sie ihn vor dem Update ab.",
+    "Video wird heruntergeladen: %s",
+    "Playlist %s wird heruntergeladen: Video %d von %d",
+    "Kanal %s wird heruntergeladen: Video %d von %d",
+    "Playlist wird heruntergeladen: Video %d von %d",
+    "Kanal wird heruntergeladen: Video %d von %d",
+    "Über",
+    "Über Downyt",
+    "Downyt %s\n\nKleine Windows-App, die YouTube-Audio als MP3 herunterlädt.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
+    "Problem melden"
+};
+
+static const Textos TEXTOS_AR = {
+    "Downyt",
+    "رابط يوتيوب:",
+    "تنزيل",
+    "الخيارات",
+    "إلغاء",
+    "فتح الملف",
+    "فتح المجلد",
+    "تنزيل المزيد",
+    "جارٍ البدء...",
+    "جارٍ بدء التنزيل...",
+    "جارٍ تنزيل yt-dlp...",
+    "جارٍ تنزيل ffmpeg...",
+    "جارٍ استخراج ffmpeg...",
+    "تم تنزيل yt-dlp.",
+    "تم تنزيل ffmpeg.",
+    "جارٍ التنزيل...",
+    "جارٍ تنزيل قائمة التشغيل...",
+    "جارٍ قراءة قائمة التشغيل...",
+    "جارٍ التحويل إلى MP3...",
+    "جارٍ قراءة رابط يوتيوب...",
+    "تم! ملف MP3 موجود في: %s",
+    "تم الإلغاء.",
+    "جارٍ الإلغاء...",
+    "خطأ في التنزيل. تحقق من الرابط وحاول مرة أخرى.",
+    "تعذّر تنزيل yt-dlp. تحقق من اتصالك بالإنترنت.",
+    "تعذّر تنزيل ffmpeg. تحقق من اتصالك بالإنترنت.",
+    "الصق رابط يوتيوب أولاً.",
+    "الرابط مفقود",
+    "yt-dlp مفقود. هل تريد تنزيله الآن؟",
+    "yt-dlp مفقود",
+    "ffmpeg مفقود. هل تريد تنزيله الآن؟",
+    "ffmpeg مفقود",
+    "الإعدادات",
+    "مجلد التنزيل:",
+    "تصفح...",
+    "جودة MP3 (كيلوبت في الثانية):",
+    "موافق",
+    "اللغة:",
+    "المظهر:",
+    "النظام",
+    "فاتح",
+    "داكن",
+    "اختر المجلد الذي سيتم حفظ ملفات MP3 فيه:",
+    "هناك تنزيلات جارية. هل تريد إلغاءها وإغلاق البرنامج؟",
+    "تنزيلات جارية",
+    "تبرع لدعم التطوير",
+    "التحقق من وجود تحديثات",
+    "yt-dlp معطوب أو لا يعمل. هل تريد تنزيله مرة أخرى؟",
+    "yt-dlp معطوب",
+    "ffmpeg معطوب أو لا يعمل. هل تريد تنزيله مرة أخرى؟",
+    "ffmpeg معطوب",
+    "جارٍ التحقق من وجود تحديثات...",
+    "يتوفر إصدار جديد: %s. هل تريد تنزيله وتثبيته الآن؟",
+    "يتوفر تحديث",
+    "لديك بالفعل أحدث إصدار.",
+    "تعذّر التحقق من وجود تحديثات. تحقق من اتصالك بالإنترنت.",
+    "جارٍ تنزيل التحديث...",
+    "تعذّر تنزيل التحديث. هل تريد فتح صفحة التنزيل؟",
+    "تم تنزيل التحديث. سيتم إغلاق Downyt وإعادة فتحه بالإصدار الجديد.",
+    "هناك تنزيل جارٍ. انتظر حتى ينتهي أو ألغه قبل التحديث.",
+    "جارٍ تنزيل الفيديو: %s",
+    "جارٍ تنزيل قائمة التشغيل %s: الفيديو %d من %d",
+    "جارٍ تنزيل القناة %s: الفيديو %d من %d",
+    "جارٍ تنزيل قائمة التشغيل: الفيديو %d من %d",
+    "جارٍ تنزيل القناة: الفيديو %d من %d",
+    "حول",
+    "حول Downyt",
+    "Downyt %s\n\nتطبيق Windows صغير يقوم بتنزيل صوت يوتيوب بصيغة MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
+    "الإبلاغ عن مشكلة"
+};
+
+static const Textos TEXTOS_ZH = {
+    "Downyt",
+    "YouTube 链接：",
+    "下载",
+    "选项",
+    "取消",
+    "打开文件",
+    "打开文件夹",
+    "下载更多",
+    "正在开始...",
+    "正在开始下载...",
+    "正在下载 yt-dlp...",
+    "正在下载 ffmpeg...",
+    "正在解压 ffmpeg...",
+    "yt-dlp 已下载。",
+    "ffmpeg 已下载。",
+    "正在下载...",
+    "正在下载播放列表...",
+    "正在读取播放列表...",
+    "正在转换为 MP3...",
+    "正在读取 YouTube 链接...",
+    "完成！MP3 位于：%s",
+    "已取消。",
+    "正在取消...",
+    "下载出错。请检查链接并重试。",
+    "无法下载 yt-dlp。请检查网络连接。",
+    "无法下载 ffmpeg。请检查网络连接。",
+    "请先粘贴 YouTube 链接。",
+    "缺少链接",
+    "缺少 yt-dlp。现在下载吗？",
+    "缺少 yt-dlp",
+    "缺少 ffmpeg。现在下载吗？",
+    "缺少 ffmpeg",
+    "设置",
+    "下载文件夹：",
+    "浏览...",
+    "MP3 质量 (kbps)：",
+    "确定",
+    "语言：",
+    "主题：",
+    "系统",
+    "浅色",
+    "深色",
+    "选择 MP3 的保存文件夹：",
+    "下载正在进行中。是否取消并关闭程序？",
+    "下载进行中",
+    "捐赠以支持开发",
+    "检查更新",
+    "yt-dlp 已损坏或无法使用。重新下载吗？",
+    "yt-dlp 已损坏",
+    "ffmpeg 已损坏或无法使用。重新下载吗？",
+    "ffmpeg 已损坏",
+    "正在检查更新...",
+    "有新版本：%s。现在下载并安装吗？",
+    "有可用更新",
+    "你已拥有最新版本。",
+    "无法检查更新。请检查网络连接。",
+    "正在下载更新...",
+    "无法下载更新。打开下载页面吗？",
+    "更新已下载。Downyt 将关闭并以新版本重新打开。",
+    "下载正在进行中。请等待完成或取消后再更新。",
+    "正在下载视频：%s",
+    "正在下载播放列表 %s：第 %d 个视频，共 %d 个",
+    "正在下载频道 %s：第 %d 个视频，共 %d 个",
+    "正在下载播放列表：第 %d 个视频，共 %d 个",
+    "正在下载频道：第 %d 个视频，共 %d 个",
+    "关于",
+    "关于 Downyt",
+    "Downyt %s\n\n一款小巧的 Windows 应用，可将 YouTube 音频下载为 MP3。\nEspañol, English, Français, Deutsch, العربية, 中文, Português。\n\nhttps://github.com/Nadayy/Downyt",
+    "报告问题"
+};
+
+static const Textos TEXTOS_PT = {
+    "Downyt",
+    "Link do YouTube:",
+    "Baixar",
+    "Opções",
+    "Cancelar",
+    "Abrir arquivo",
+    "Abrir pasta",
+    "Baixar mais",
+    "Começando...",
+    "Começando o download...",
+    "Baixando yt-dlp...",
+    "Baixando ffmpeg...",
+    "Extraindo ffmpeg...",
+    "yt-dlp baixado.",
+    "ffmpeg baixado.",
+    "Baixando...",
+    "Baixando lista...",
+    "Lendo a lista de reprodução...",
+    "Convertendo para MP3...",
+    "Lendo o link do YouTube...",
+    "Pronto! O MP3 está em: %s",
+    "Cancelado.",
+    "Cancelando...",
+    "Erro ao baixar. Verifique o link e tente novamente.",
+    "Não foi possível baixar o yt-dlp. Verifique sua conexão com a internet.",
+    "Não foi possível baixar o ffmpeg. Verifique sua conexão com a internet.",
+    "Cole um link do YouTube primeiro.",
+    "Falta o link",
+    "Falta o yt-dlp. Baixar agora?",
+    "Falta o yt-dlp",
+    "Falta o ffmpeg. Baixar agora?",
+    "Falta o ffmpeg",
+    "Configurações",
+    "Pasta de downloads:",
+    "Procurar...",
+    "Qualidade do MP3 (kbps):",
+    "OK",
+    "Idioma:",
+    "Tema:",
+    "Sistema",
+    "Claro",
+    "Escuro",
+    "Escolha a pasta onde os MP3 serão salvos:",
+    "Há downloads em andamento. Deseja cancelá-los e fechar o programa?",
+    "Downloads em andamento",
+    "Doar para apoiar o desenvolvimento",
+    "Buscar atualizações",
+    "O yt-dlp está quebrado ou não funciona. Baixar novamente?",
+    "yt-dlp quebrado",
+    "O ffmpeg está quebrado ou não funciona. Baixar novamente?",
+    "ffmpeg quebrado",
+    "Buscando atualizações...",
+    "Há uma versão nova: %s. Baixar e instalar agora?",
+    "Atualização disponível",
+    "Você já tem a versão mais recente.",
+    "Não foi possível verificar se há atualizações. Verifique sua conexão com a internet.",
+    "Baixando a atualização...",
+    "Não foi possível baixar a atualização. Abrir a página de download?",
+    "A atualização foi baixada. O Downyt será fechado e reaberto com a versão nova.",
+    "Há um download em andamento. Espere terminar ou cancele antes de atualizar.",
+    "Baixando vídeo: %s",
+    "Baixando lista de reprodução %s: vídeo %d de %d",
+    "Baixando canal %s: vídeo %d de %d",
+    "Baixando lista de reprodução: vídeo %d de %d",
+    "Baixando canal: vídeo %d de %d",
+    "Sobre",
+    "Sobre o Downyt",
+    "Downyt %s\n\nAplicativo pequeno para Windows que baixa áudio do YouTube como MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
+    "Relatar um problema"
 };
 
 static const Textos* g_T = &TEXTOS_ES;
 
-// Idioma del sistema: español si el idioma de la interfaz de Windows es español.
+// Textos del idioma indicado ("es" si no se reconoce el código).
+static const Textos* TextosParaIdioma(const std::string& codigo) {
+    if (codigo == "en") return &TEXTOS_EN;
+    if (codigo == "fr") return &TEXTOS_FR;
+    if (codigo == "de") return &TEXTOS_DE;
+    if (codigo == "ar") return &TEXTOS_AR;
+    if (codigo == "zh") return &TEXTOS_ZH;
+    if (codigo == "pt") return &TEXTOS_PT;
+    return &TEXTOS_ES;
+}
+
+// Idioma del sistema: el de la interfaz de Windows, si Downyt lo tiene.
 static std::string DetectarIdiomaSistema() {
     LANGID id = GetUserDefaultUILanguage();
-    return PRIMARYLANGID(id) == LANG_SPANISH ? "es" : "en";
+    switch (PRIMARYLANGID(id)) {
+        case LANG_SPANISH: return "es";
+        case LANG_ENGLISH: return "en";
+        case LANG_FRENCH:  return "fr";
+        case LANG_GERMAN:  return "de";
+        case LANG_ARABIC:  return "ar";
+        case LANG_CHINESE: return "zh";
+        case LANG_PORTUGUESE: return "pt";
+        default:           return "en";
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -508,12 +899,6 @@ static void AplicarTema() {
             if (oscuro) SetWindowTheme(h, L"", L"");
             else SetWindowTheme(h, NULL, NULL);
         }
-        if (g_hBarra) {
-            SendMessageA(g_hBarra, PBM_SETBARCOLOR, 0,
-                         oscuro ? RGB(0x4D, 0xA3, 0xFF) : RGB(0x00, 0x78, 0xD4));
-            SendMessageA(g_hBarra, PBM_SETBKCOLOR, 0,
-                         oscuro ? RGB(0x2D, 0x2D, 0x2D) : RGB(0xE6, 0xE6, 0xE6));
-        }
         InvalidateRect(g_hMain, nullptr, TRUE);
     }
     if (g_hCfgVentana) {
@@ -581,11 +966,14 @@ static void CargarConfig() {
         g_calidad = 192;
     char idioma[8] = {0};
     GetPrivateProfileStringA("Config", "Idioma", "", idioma, 8, RutaIni().c_str());
-    if (strcmp(idioma, "es") == 0 || strcmp(idioma, "en") == 0)
+    if (strcmp(idioma, "es") == 0 || strcmp(idioma, "en") == 0 ||
+        strcmp(idioma, "fr") == 0 || strcmp(idioma, "de") == 0 ||
+        strcmp(idioma, "ar") == 0 || strcmp(idioma, "zh") == 0 ||
+        strcmp(idioma, "pt") == 0)
         g_idioma = idioma;
     else
         g_idioma = DetectarIdiomaSistema();
-    g_T = (g_idioma == "en") ? &TEXTOS_EN : &TEXTOS_ES;
+    g_T = TextosParaIdioma(g_idioma);
     char tema[16] = {0};
     GetPrivateProfileStringA("Config", "Tema", "", tema, 16, RutaIni().c_str());
     if (strcmp(tema, "light") == 0 || strcmp(tema, "dark") == 0)
@@ -649,6 +1037,57 @@ static std::vector<std::string> DividirEnlaces(const std::string& s) {
     return v;
 }
 
+// Al pegar en el cuadro de enlace, los saltos de línea se convierten
+// en espacios: así varios enlaces pegados uno por línea funcionan igual
+// que separados por espacios. El cuadro es de una sola línea y si no
+// se perderían todos menos el primero.
+static LRESULT CALLBACK SubclaseEditUrl(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam,
+                                        UINT_PTR, DWORD_PTR) {
+    if (msg == WM_PASTE) {
+        std::string texto;
+        if (OpenClipboard(hWnd)) {
+            HANDLE h = GetClipboardData(CF_UNICODETEXT);
+            if (h) {
+                wchar_t* w = (wchar_t*)GlobalLock(h);
+                if (w) {
+                    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+                    if (n > 0) {
+                        std::string u((size_t)n, '\0');
+                        WideCharToMultiByte(CP_UTF8, 0, w, -1, &u[0], n, nullptr, nullptr);
+                        if (!u.empty() && u.back() == '\0') u.pop_back();
+                        texto = u;
+                    }
+                    GlobalUnlock(h);
+                }
+            } else {
+                h = GetClipboardData(CF_TEXT);
+                if (h) {
+                    char* a = (char*)GlobalLock(h);
+                    if (a) { texto = a; GlobalUnlock(h); }
+                }
+            }
+            CloseClipboard();
+        }
+        if (!texto.empty()) {
+            std::string limpio;
+            bool enEspacio = true;  // quita espacios del principio
+            for (char c : texto) {
+                if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+                    if (!enEspacio) { limpio += ' '; enEspacio = true; }
+                } else {
+                    limpio += c;
+                    enEspacio = false;
+                }
+            }
+            if (!limpio.empty() && limpio.back() == ' ') limpio.pop_back();
+            if (!limpio.empty())
+                SendMessageA(hWnd, EM_REPLACESEL, TRUE, (LPARAM)limpio.c_str());
+        }
+        return 0;
+    }
+    return DefSubclassProc(hWnd, msg, wParam, lParam);
+}
+
 // ¿Qué tipo de descarga es este enlace? Una lista lleva "list=",
 // un canal lleva /@, /channel/, /user/ o /c/; lo demás es un video suelto.
 static TipoDescarga TipoDeEnlace(const std::string& url) {
@@ -659,6 +1098,23 @@ static TipoDescarga TipoDeEnlace(const std::string& url) {
         baja.find("/user/") != std::string::npos || baja.find("/c/") != std::string::npos)
         return T_CANAL;
     return T_VIDEO;
+}
+
+// Saca el identificador del video de un enlace de YouTube
+// (watch?v=..., youtu.be/..., /shorts/..., /live/..., /embed/...).
+// Es el último recurso para decir qué video se está bajando cuando
+// no se conoce su título.
+static std::string ExtraerIdVideo(const std::string& url) {
+    const char* marcas[] = { "v=", "youtu.be/", "/shorts/", "/live/", "/embed/", "/v/" };
+    for (const char* m : marcas) {
+        size_t p = url.find(m);
+        if (p == std::string::npos) continue;
+        size_t a = p + strlen(m);
+        size_t b = a;
+        while (b < url.size() && url[b] != '&' && url[b] != '?' && url[b] != '#' && url[b] != '/') b++;
+        if (b > a) return url.substr(a, b - a);
+    }
+    return "";
 }
 
 // Saca el título de una ruta de archivo: nombre sin carpeta ni extensión.
@@ -684,24 +1140,35 @@ static void PostFin(bool exito, const std::string& texto) {
     PostMessageA(g_hMain, WM_APP_FIN, (WPARAM)(exito ? 1 : 0), (LPARAM)copia);
 }
 
-// Texto de estado inicial (carpeta y calidad) en el idioma actual.
-static void ActualizarEstadoInicial() {
-    if (!g_hEstado) return;
-    char buf[1024];
-    snprintf(buf, sizeof(buf), g_T->fmtEstadoInicial, g_carpeta.c_str(), g_calidad);
-    SetWindowTextA(g_hEstado, buf);
+// Convierte texto UTF-8 a UTF-16 para mostrarlo con las funciones W
+// de Windows. Así los textos en francés, alemán, árabe y chino se ven
+// bien en cualquier Windows, incluido Windows 7.
+static std::wstring Utf8AWide(const std::string& s) {
+    if (s.empty()) return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    if (n <= 0) return std::wstring();
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, &w[0], n);
+    if (!w.empty() && w.back() == L'\0') w.pop_back();
+    return w;
 }
 
-// Pone el título de la ventana principal, con el porcentaje si está descargando.
-static void ActualizarTitulo(int porcentaje) {
+// Pone el título de la ventana principal: solo "Downyt" cuando no hay
+// nada en curso, y "Downyt - <texto> - <porcentaje>%" mientras descarga.
+// El progreso solo se ve en el título. El 0% no se muestra: al empezar
+// no dice nada del video todavía.
+static void ActualizarTitulo(int porcentaje, const std::string& texto = "") {
     if (!g_hMain) return;
-    if (porcentaje >= 0) {
-        char buf[256];
-        snprintf(buf, sizeof(buf), "%s - %d%%", g_T->titulo, porcentaje);
-        SetWindowTextA(g_hMain, buf);
-    } else {
-        SetWindowTextA(g_hMain, g_T->titulo);
+    std::string t = "Downyt";
+    if (!texto.empty()) {
+        t += " - " + texto;
+        if (porcentaje > 0) {
+            char buf[16];
+            snprintf(buf, sizeof(buf), " - %d%%", porcentaje);
+            t += buf;
+        }
     }
+    SetWindowTextW(g_hMain, Utf8AWide(t).c_str());
 }
 
 // ---------------------------------------------------------------------------
@@ -737,7 +1204,8 @@ public:
         if (g_cancelar) return E_ABORT;
         if (ulProgressMax > 0) {
             int pct = (int)((ulProgress * 100) / ulProgressMax);
-            PostProgreso(pct, etiqueta + " " + std::to_string(pct) + "%");
+            // Solo la etiqueta: el porcentaje lo añade el título una vez.
+            PostProgreso(pct, etiqueta);
         }
         return S_OK;
     }
@@ -864,6 +1332,35 @@ static int ExtraerPorcentaje(const std::string& linea) {
     }
 }
 
+// Extrae el tamaño total de una línea como "[download]  45.2% of 3.45MiB".
+// Devuelve -1 si no se sabe ("Unknown" o sin "of").
+static long long ExtraerTamanoTotal(const std::string& linea) {
+    size_t p = linea.find(" of ");
+    if (p == std::string::npos) return -1;
+    size_t a = p + 4;
+    while (a < linea.size() && linea[a] == ' ') a++;
+    if (a < linea.size() && linea[a] == '~') {
+        a++;
+        while (a < linea.size() && linea[a] == ' ') a++;
+    }
+    size_t b = a;
+    while (b < linea.size() && (isdigit((unsigned char)linea[b]) || linea[b] == '.')) b++;
+    if (b == a) return -1;
+    double num = 0;
+    try { num = std::stod(linea.substr(a, b - a)); } catch (...) { return -1; }
+    std::string u = linea.substr(b);
+    double mult = -1;
+    if (u.rfind("KiB", 0) == 0) mult = 1024.0;
+    else if (u.rfind("MiB", 0) == 0) mult = 1024.0 * 1024.0;
+    else if (u.rfind("GiB", 0) == 0) mult = 1024.0 * 1024.0 * 1024.0;
+    else if (u.rfind("KB", 0) == 0) mult = 1000.0;
+    else if (u.rfind("MB", 0) == 0) mult = 1000.0 * 1000.0;
+    else if (u.rfind("GB", 0) == 0) mult = 1000.0 * 1000.0 * 1000.0;
+    else if (u.rfind("B", 0) == 0) mult = 1.0;
+    if (mult < 0) return -1;
+    return (long long)(num * mult);
+}
+
 // Extrae los números de "Downloading item X of Y". Devuelve true si los encontró.
 static bool ExtraerElemento(const std::string& linea, int& x, int& y) {
     const char* marca = "Downloading item ";
@@ -900,24 +1397,21 @@ static bool EsRutaMp3(const std::string& linea) {
            linea.find(":/") != std::string::npos;
 }
 
-// Construye el texto de estado en directo a partir de lo que se sabe
-// de la descarga actual: qué tipo es (video, lista, canal), su nombre,
-// la canción que suena ahora, en qué número va y cuántas quedan.
-// Si hay varios enlaces pegados, delante va "Varios videos, enlace X de Y".
+// Construye el texto de progreso a partir de lo que se sabe de la
+// descarga actual: qué tipo es (video, lista, canal), su nombre y en
+// qué número va. El nombre de la canción no se muestra, y nunca se
+// antepone "varios videos": cada enlace dice qué es por su nombre.
 static std::string ConstruirEstado() {
     char buf[1024];
     std::string base;
     if (g_tipoActual == T_LISTA) {
-        if (g_itemY > 0) {
-            if (!g_nombreLista.empty() && !g_tituloCancion.empty())
+        if (g_itemY > 0 && g_itemX > 0) {
+            if (!g_nombreLista.empty())
                 snprintf(buf, sizeof(buf), g_T->fmtLista, g_nombreLista.c_str(),
-                         g_itemX, g_itemY, g_tituloCancion.c_str(), g_itemY - g_itemX);
-            else if (!g_nombreLista.empty())
-                snprintf(buf, sizeof(buf), g_T->fmtListaSinCancion, g_nombreLista.c_str(),
-                         g_itemX, g_itemY, g_itemY - g_itemX);
+                         g_itemX, g_itemY);
             else
                 snprintf(buf, sizeof(buf), g_T->fmtListaSinNombre,
-                         g_itemX, g_itemY, g_itemY - g_itemX);
+                         g_itemX, g_itemY);
             base = buf;
         } else if (!g_nombreLista.empty()) {
             base = g_T->descargandoLista;
@@ -926,16 +1420,13 @@ static std::string ConstruirEstado() {
             base = g_T->leyendoLista;
         }
     } else if (g_tipoActual == T_CANAL) {
-        if (g_itemY > 0) {
-            if (!g_nombreLista.empty() && !g_tituloCancion.empty())
+        if (g_itemY > 0 && g_itemX > 0) {
+            if (!g_nombreLista.empty())
                 snprintf(buf, sizeof(buf), g_T->fmtCanal, g_nombreLista.c_str(),
-                         g_itemX, g_itemY, g_tituloCancion.c_str(), g_itemY - g_itemX);
-            else if (!g_nombreLista.empty())
-                snprintf(buf, sizeof(buf), g_T->fmtCanalSinCancion, g_nombreLista.c_str(),
-                         g_itemX, g_itemY, g_itemY - g_itemX);
+                         g_itemX, g_itemY);
             else
                 snprintf(buf, sizeof(buf), g_T->fmtCanalSinNombre,
-                         g_itemX, g_itemY, g_itemY - g_itemX);
+                         g_itemX, g_itemY);
             base = buf;
         } else if (!g_nombreLista.empty()) {
             base = g_T->descargandoLista;
@@ -944,24 +1435,18 @@ static std::string ConstruirEstado() {
             base = g_T->leyendoLista;
         }
     } else {
-        if (!g_tituloCancion.empty() && g_pctActual >= 0)
-            snprintf(buf, sizeof(buf), g_T->fmtVideo, g_tituloCancion.c_str(), g_pctActual);
-        else if (g_pctActual >= 0)
-            snprintf(buf, sizeof(buf), g_T->fmtDescargando, g_pctActual);
+        if (!g_tituloCancion.empty())
+            snprintf(buf, sizeof(buf), g_T->fmtVideo, g_tituloCancion.c_str());
+        else if (!g_idVideo.empty())
+            snprintf(buf, sizeof(buf), g_T->fmtVideo, g_idVideo.c_str());
         else
-            snprintf(buf, sizeof(buf), "%s", g_T->empezandoDescarga);
+            snprintf(buf, sizeof(buf), "%s", g_T->fmtDescargando);
         base = buf;
-    }
-    if (g_totalEnlaces > 1) {
-        char pref[1200];
-        snprintf(pref, sizeof(pref), g_T->fmtVarios,
-                 g_enlaceActual, g_totalEnlaces, base.c_str());
-        return pref;
     }
     return base;
 }
 
-// Interpreta una línea de salida de yt-dlp y actualiza la barra y el estado.
+// Interpreta una línea de salida de yt-dlp y actualiza el progreso.
 static void ProcesarLineaYtDlp(const std::string& linea) {
     if (EsRutaMp3(linea)) {
         // Ruta final del MP3 que yt-dlp acaba de escribir.
@@ -979,9 +1464,13 @@ static void ProcesarLineaYtDlp(const std::string& linea) {
             g_itemX = x;
             g_itemY = y;
             g_tituloCancion.clear();  // la canción nueva aún no se sabe
-            PostProgreso(-1, ConstruirEstado());
+            g_idVideo.clear();
+            g_pctActual = -1;  // el video nuevo empieza desde cero: el
+                               // hilo de progreso puede publicar otra vez
+            g_totalBytes = -1;
+            PostProgreso(-2, ConstruirEstado());
         } else {
-            PostProgreso(-1, g_T->descargandoLista);
+            PostProgreso(-2, g_T->descargandoLista);
         }
         return;
     }
@@ -1027,6 +1516,8 @@ static void ProcesarLineaYtDlp(const std::string& linea) {
     }
     if (linea.rfind("[download]", 0) == 0) {
         int pct = ExtraerPorcentaje(linea);
+        long long tot = ExtraerTamanoTotal(linea);
+        if (tot > 0) g_totalBytes = tot;
         if (pct >= 0) {
             g_pctActual = pct;
             PostProgreso(pct, ConstruirEstado());
@@ -1184,6 +1675,7 @@ static bool EjecutarYtDlp(const std::string& url) {
     g_itemX = 0;
     g_itemY = 0;
     g_pctActual = -1;
+    g_totalBytes = -1;
     g_carpetaDescarga = g_carpeta;
     g_infoVideos.clear();
     // Lee los títulos y tamaños antes de bajar (sin descargar nada):
@@ -1194,6 +1686,8 @@ static bool EjecutarYtDlp(const std::string& url) {
     if (!g_infoVideos.empty()) {
         g_tituloCancion = g_infoVideos[0].titulo;
         g_itemY = (int)g_infoVideos.size();
+        if (g_tipoActual == T_VIDEO)
+            PostProgreso(-1, ConstruirEstado());
     }
     // Plantilla de salida: las listas y los canales se guardan en una
     // subcarpeta con su nombre dentro de la carpeta de descargas; los
@@ -1207,7 +1701,7 @@ static bool EjecutarYtDlp(const std::string& url) {
         plantilla = g_carpeta + "\\%(title)s.%(ext)s";
 
     std::string comando = "\"" + ytDlp + "\""
-        " --newline --no-warnings"
+        " --newline --progress --no-warnings"
         " --extract-audio --audio-format mp3"
         " --audio-quality " + std::to_string(g_calidad) +
         " --yes-playlist --concurrent-fragments 4"
@@ -1409,10 +1903,13 @@ static DWORD WINAPI HiloPoller(LPVOID) {
     int ultimoIdx = -1;
     bool vioPart = false;
     while (g_pollerActivo && !g_cancelar) {
-        if (g_enDescarga && !g_infoVideos.empty()) {
-            int idx = ContarMp3Desde(g_inicioEnlace); // video en curso (0 = primero)
-            if (idx < 0) idx = 0;
-            if (idx >= (int)g_infoVideos.size()) idx = (int)g_infoVideos.size() - 1;
+        if (g_enDescarga && (!g_infoVideos.empty() || g_totalBytes > 0)) {
+            int idx = 0;
+            if (!g_infoVideos.empty()) {
+                idx = ContarMp3Desde(g_inicioEnlace); // video en curso (0 = primero)
+                if (idx < 0) idx = 0;
+                if (idx >= (int)g_infoVideos.size()) idx = (int)g_infoVideos.size() - 1;
+            }
             if (g_enlaceActual != ultimoEnlace || idx != ultimoIdx) {
                 ultimoEnlace = g_enlaceActual;
                 ultimoIdx = idx;
@@ -1427,10 +1924,14 @@ static DWORD WINAPI HiloPoller(LPVOID) {
                     if (p != std::string::npos && p + 1 < carpetaPart.size())
                         g_nombreLista = carpetaPart.substr(p + 1);
                 }
-                g_itemX = idx + 1;
-                if (g_itemY <= 0) g_itemY = (int)g_infoVideos.size();
-                g_tituloCancion = g_infoVideos[idx].titulo;
-                long long total = g_infoVideos[idx].tamano;
+                long long total = -1;
+                if (!g_infoVideos.empty()) {
+                    g_itemX = idx + 1;
+                    if (g_itemY <= 0) g_itemY = (int)g_infoVideos.size();
+                    g_tituloCancion = g_infoVideos[idx].titulo;
+                    total = g_infoVideos[idx].tamano;
+                }
+                if (total <= 0) total = g_totalBytes;
                 if (total > 0) {
                     int pct = (int)(tamPart * 100ULL / (unsigned long long)total);
                     if (pct > 100) pct = 100;
@@ -1502,7 +2003,13 @@ static DWORD WINAPI HiloTrabajo(LPVOID param) {
         g_multi = g_totalEnlaces > 1;
         GetSystemTimeAsFileTime(&g_inicioEnlace);
         g_infoVideos.clear();
-        PostProgreso(0, g_T->empezandoDescarga);
+        g_tipoActual = TipoDeEnlace(d->enlaces[i]);
+        g_nombreLista.clear();
+        g_tituloCancion.clear();
+        g_idVideo = ExtraerIdVideo(d->enlaces[i]);
+        g_itemX = 0;
+        g_itemY = 0;
+        PostProgreso(-2, ConstruirEstado());
         g_enDescarga = true;
         if (EjecutarYtDlp(d->enlaces[i])) exitos++;
         else if (!g_cancelar) PostProgreso(-1, g_T->errorDescarga);
@@ -1558,9 +2065,9 @@ static void AplicarFuente(HWND h) {
 static void ReconstruirComboTema() {
     if (!g_hCfgComboTema) return;
     SendMessageA(g_hCfgComboTema, CB_RESETCONTENT, 0, 0);
-    SendMessageA(g_hCfgComboTema, CB_ADDSTRING, 0, (LPARAM)g_T->temaSistema);
-    SendMessageA(g_hCfgComboTema, CB_ADDSTRING, 0, (LPARAM)g_T->temaClaro);
-    SendMessageA(g_hCfgComboTema, CB_ADDSTRING, 0, (LPARAM)g_T->temaOscuro);
+    SendMessageW(g_hCfgComboTema, CB_ADDSTRING, 0, (LPARAM)Utf8AWide(g_T->temaSistema).c_str());
+    SendMessageW(g_hCfgComboTema, CB_ADDSTRING, 0, (LPARAM)Utf8AWide(g_T->temaClaro).c_str());
+    SendMessageW(g_hCfgComboTema, CB_ADDSTRING, 0, (LPARAM)Utf8AWide(g_T->temaOscuro).c_str());
     int sel = 0;
     if (g_tema == "light") sel = 1;
     else if (g_tema == "dark") sel = 2;
@@ -1570,31 +2077,31 @@ static void ReconstruirComboTema() {
 // Aplica el idioma actual a todos los textos de la ventana principal
 // y de la ventana de configuración (si está abierta).
 static void AplicarIdioma() {
-    g_T = (g_idioma == "en") ? &TEXTOS_EN : &TEXTOS_ES;
+    g_T = TextosParaIdioma(g_idioma);
     if (g_hMain) {
-        SetWindowTextA(g_hMain, g_T->titulo);
-        if (g_hTxtTitulo) SetWindowTextA(g_hTxtTitulo, g_T->titulo);
-        SetWindowTextA(g_hTxtEnlace, g_T->etiquetaEnlace);
-        SetWindowTextA(g_hBtnDescargar, g_T->btnDescargar);
-        SetWindowTextA(g_hBtnOpciones, g_T->btnOpciones);
-        SetWindowTextA(g_hBtnCancelar, g_T->btnCancelar);
-        SetWindowTextA(g_hTxtEstadoEtiq, g_T->etiquetaEstado);
-        if (g_hBtnAbrirArchivo) SetWindowTextA(g_hBtnAbrirArchivo, g_T->btnAbrirArchivo);
-        if (g_hBtnAbrirCarpeta) SetWindowTextA(g_hBtnAbrirCarpeta, g_T->btnAbrirCarpeta);
-        if (g_hBtnDescargarMas) SetWindowTextA(g_hBtnDescargarMas, g_T->btnDescargarMas);
-        if (!g_hHilo) ActualizarEstadoInicial();
+        if (g_hTxtTitulo) SetWindowTextW(g_hTxtTitulo, Utf8AWide(g_T->titulo).c_str());
+        SetWindowTextW(g_hTxtEnlace, Utf8AWide(g_T->etiquetaEnlace).c_str());
+        SetWindowTextW(g_hBtnDescargar, Utf8AWide(g_T->btnDescargar).c_str());
+        SetWindowTextW(g_hBtnOpciones, Utf8AWide(g_T->btnOpciones).c_str());
+        SetWindowTextW(g_hBtnCancelar, Utf8AWide(g_T->btnCancelar).c_str());
+        if (g_hBtnAbrirArchivo) SetWindowTextW(g_hBtnAbrirArchivo, Utf8AWide(g_T->btnAbrirArchivo).c_str());
+        if (g_hBtnAbrirCarpeta) SetWindowTextW(g_hBtnAbrirCarpeta, Utf8AWide(g_T->btnAbrirCarpeta).c_str());
+        if (g_hBtnDescargarMas) SetWindowTextW(g_hBtnDescargarMas, Utf8AWide(g_T->btnDescargarMas).c_str());
+        if (!g_hHilo) ActualizarTitulo(-1);
     }
     if (g_hCfgVentana) {
-        SetWindowTextA(g_hCfgVentana, g_T->tituloConfig);
-        SetWindowTextA(g_hCfgTxtCarpeta, g_T->etiquetaCarpeta);
-        SetWindowTextA(g_hCfgBtnExaminar, g_T->btnExaminar);
-        SetWindowTextA(g_hCfgTxtCalidad, g_T->etiquetaCalidad);
-        SetWindowTextA(g_hCfgTxtIdioma, g_T->etiquetaIdioma);
-        SetWindowTextA(g_hCfgTxtTema, g_T->etiquetaTema);
-        SetWindowTextA(g_hCfgBtnDonar, g_T->btnDonar);
-        SetWindowTextA(g_hCfgBtnActualizar, g_T->btnActualizar);
-        SetWindowTextA(g_hCfgBtnAceptar, g_T->btnAceptar);
-        SetWindowTextA(g_hCfgBtnCancelar, g_T->btnCancelar);
+        SetWindowTextW(g_hCfgVentana, Utf8AWide(g_T->tituloConfig).c_str());
+        SetWindowTextW(g_hCfgTxtCarpeta, Utf8AWide(g_T->etiquetaCarpeta).c_str());
+        SetWindowTextW(g_hCfgBtnExaminar, Utf8AWide(g_T->btnExaminar).c_str());
+        SetWindowTextW(g_hCfgTxtCalidad, Utf8AWide(g_T->etiquetaCalidad).c_str());
+        SetWindowTextW(g_hCfgTxtIdioma, Utf8AWide(g_T->etiquetaIdioma).c_str());
+        SetWindowTextW(g_hCfgTxtTema, Utf8AWide(g_T->etiquetaTema).c_str());
+        SetWindowTextW(g_hCfgBtnDonar, Utf8AWide(g_T->btnDonar).c_str());
+        SetWindowTextW(g_hCfgBtnActualizar, Utf8AWide(g_T->btnActualizar).c_str());
+        SetWindowTextW(g_hCfgBtnAceptar, Utf8AWide(g_T->btnAceptar).c_str());
+        SetWindowTextW(g_hCfgBtnCancelar, Utf8AWide(g_T->btnCancelar).c_str());
+        if (g_hCfgBtnAcerca) SetWindowTextW(g_hCfgBtnAcerca, Utf8AWide(g_T->btnAcerca).c_str());
+        if (g_hCfgBtnReportar) SetWindowTextW(g_hCfgBtnReportar, Utf8AWide(g_T->btnReportar).c_str());
         ReconstruirComboTema();
     }
 }
@@ -1624,22 +2131,44 @@ static int CompararVersiones(const std::string& a, const std::string& b) {
     return 0;
 }
 
-// Busca actualizaciones en GitHub (botón de Opciones). Síncrono: la
-// respuesta de la API es pequeña y la ventana de opciones espera.
-// Si el repositorio no existe todavía, la API devuelve 404 y se avisa
-// de que no se pudo comprobar, sin fallar.
-static void ComprobarActualizaciones(HWND hWnd) {
+// Actualizaciones: el programa comprueba solo si hay una versión nueva
+// al arrancar (en segundo plano, sin molestar si no la hay ni si falla),
+// y el botón de Opciones hace la misma comprobación. Si la hay, la
+// descarga y la instala solo: baja el exe nuevo, escribe un script que
+// espera a que este exe se cierre, lo reemplaza y vuelve a abrir Downyt
+// con la versión nueva. Si la descarga falla, ofrece abrir la página
+// de descarga, como antes.
+
+enum ResultadoActualizacion { ACT_ERROR, ACT_SIN_NOVEDAD, ACT_HAY_NUEVA };
+
+struct DatosActualizacion {
+    std::string etiqueta;
+    std::string url;
+};
+
+// Busca en el JSON el enlace de descarga de un recurso, a partir de una
+// posición. Devuelve "" si no lo encuentra.
+static std::string BuscarEnlaceDescarga(const std::string& contenido, size_t desde) {
+    size_t u = contenido.find("\"browser_download_url\"", desde);
+    if (u == std::string::npos) return "";
+    size_t c = contenido.find('"', u + 21);
+    size_t d = c == std::string::npos ? std::string::npos : contenido.find('"', c + 1);
+    if (c == std::string::npos || d == std::string::npos) return "";
+    return contenido.substr(c + 1, d - c - 1);
+}
+
+// Pregunta a la API de GitHub cuál es la última versión y la compara
+// con la de este exe. Sin interfaz: solo devuelve el resultado y, si
+// hay una nueva, su etiqueta y su enlace de descarga.
+static ResultadoActualizacion ConsultarActualizacion(std::string& etiqueta, std::string& urlDescarga) {
+    etiqueta.clear();
+    urlDescarga.clear();
     char tmp[MAX_PATH];
     GetTempPathA(MAX_PATH, tmp);
     std::string json = std::string(tmp) + "downyt_update.json";
     DeleteFileA(json.c_str());
     HRESULT hr = URLDownloadToFileA(nullptr, URL_API_ACTUALIZACIONES, json.c_str(), 0, nullptr);
-    if (FAILED(hr) || !ExisteArchivo(json)) {
-        MessageBoxA(hWnd, g_T->errorActualizacion, g_T->tituloActualizacion,
-                    MB_OK | MB_ICONWARNING);
-        return;
-    }
-    // Lee el JSON y busca "tag_name": "vX.Y.Z".
+    if (FAILED(hr) || !ExisteArchivo(json)) return ACT_ERROR;
     FILE* f = fopen(json.c_str(), "rb");
     std::string contenido;
     if (f) {
@@ -1649,28 +2178,144 @@ static void ComprobarActualizaciones(HWND hWnd) {
         fclose(f);
     }
     DeleteFileA(json.c_str());
-    std::string etiqueta;
+    // Lee el JSON y busca "tag_name": "vX.Y.Z".
     size_t p = contenido.find("\"tag_name\"");
-    if (p != std::string::npos) {
-        size_t a = contenido.find('"', p + 10);
-        size_t b = a == std::string::npos ? std::string::npos : contenido.find('"', a + 1);
-        if (a != std::string::npos && b != std::string::npos)
-            etiqueta = contenido.substr(a + 1, b - a - 1);
-    }
-    if (etiqueta.empty()) {
-        MessageBoxA(hWnd, g_T->errorActualizacion, g_T->tituloActualizacion,
+    if (p == std::string::npos) return ACT_ERROR;
+    size_t a = contenido.find('"', p + 10);
+    size_t b = a == std::string::npos ? std::string::npos : contenido.find('"', a + 1);
+    if (a == std::string::npos || b == std::string::npos) return ACT_ERROR;
+    etiqueta = contenido.substr(a + 1, b - a - 1);
+    if (etiqueta.empty()) return ACT_ERROR;
+    // Enlace de descarga del recurso "Downyt.exe"; si no se encuentra
+    // por nombre, se toma el primer enlace de descarga del JSON (nuestras
+    // versiones solo tienen un recurso).
+    size_t n = contenido.find("\"name\": \"Downyt.exe\"");
+    if (n == std::string::npos) n = contenido.find("\"name\":\"Downyt.exe\"");
+    if (n != std::string::npos) urlDescarga = BuscarEnlaceDescarga(contenido, n);
+    if (urlDescarga.empty()) urlDescarga = BuscarEnlaceDescarga(contenido, 0);
+    if (CompararVersiones(etiqueta, VERSION_APP) > 0) return ACT_HAY_NUEVA;
+    return ACT_SIN_NOVEDAD;
+}
+
+// Descarga la versión nueva y prepara su instalación: baja el exe a
+// Downyt.new.exe junto al exe actual y escribe un script que espera a
+// que este exe se cierre, lo reemplaza, abre el nuevo y se borra solo.
+// Después de avisar, cierra este Downyt para que el script pueda actuar.
+// Si no hay enlace de descarga, abre la página de descarga, como antes.
+static void InstalarActualizacion(HWND hWnd, const std::string& etiqueta, const std::string& urlDescarga) {
+    (void)etiqueta;
+    if (g_hHilo) {
+        MessageBoxW(hWnd, Utf8AWide(g_T->actualizacionEnDescarga).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
                     MB_OK | MB_ICONWARNING);
         return;
     }
-    if (CompararVersiones(etiqueta, VERSION_APP) > 0) {
-        char buf[512];
-        snprintf(buf, sizeof(buf), g_T->hayActualizacion, etiqueta.c_str());
-        if (MessageBoxA(hWnd, buf, g_T->tituloActualizacion,
-                        MB_YESNO | MB_ICONQUESTION) == IDYES)
+    if (urlDescarga.empty()) {
+        ShellExecuteA(hWnd, "open", URL_LANZAMIENTOS, nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    char rutaExe[MAX_PATH];
+    GetModuleFileNameA(nullptr, rutaExe, MAX_PATH);
+    std::string exe = rutaExe;
+    size_t sep = exe.find_last_of("\\/");
+    std::string carpeta = (sep == std::string::npos) ? "." : exe.substr(0, sep);
+    std::string nuevo = carpeta + "\\Downyt.new.exe";
+    std::string bat = carpeta + "\\DownytUpdate.bat";
+    ActualizarTitulo(-1, g_T->descargandoActualizacion);
+    if (g_hMain) UpdateWindow(g_hMain);
+    DeleteFileA(nuevo.c_str());
+    HRESULT hr = URLDownloadToFileA(nullptr, urlDescarga.c_str(), nuevo.c_str(), 0, nullptr);
+    if (FAILED(hr) || !ExisteArchivo(nuevo)) {
+        if (MessageBoxW(hWnd, Utf8AWide(g_T->errorDescargaActualizacion).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
+                        MB_YESNO | MB_ICONWARNING) == IDYES)
             ShellExecuteA(hWnd, "open", URL_LANZAMIENTOS, nullptr, nullptr, SW_SHOWNORMAL);
-    } else {
-        MessageBoxA(hWnd, g_T->sinActualizacion, g_T->tituloActualizacion,
+        return;
+    }
+    FILE* f = fopen(bat.c_str(), "w");
+    if (!f) {
+        if (MessageBoxW(hWnd, Utf8AWide(g_T->errorDescargaActualizacion).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
+                        MB_YESNO | MB_ICONWARNING) == IDYES)
+            ShellExecuteA(hWnd, "open", URL_LANZAMIENTOS, nullptr, nullptr, SW_SHOWNORMAL);
+        return;
+    }
+    fprintf(f, "@echo off\n");
+    fprintf(f, "for /l %%%%i in (1,1,30) do (\n");
+    fprintf(f, "  timeout /t 1 /nobreak >nul\n");
+    fprintf(f, "  move /y \"%s\" \"%s\" >nul 2>&1\n", nuevo.c_str(), exe.c_str());
+    fprintf(f, "  if not errorlevel 1 goto listo\n");
+    fprintf(f, ")\n");
+    fprintf(f, "del \"%s\" >nul 2>&1\n", nuevo.c_str());
+    fprintf(f, "(goto) 2>nul & del \"%%~f0\"\n");
+    fprintf(f, "exit /b 1\n");
+    fprintf(f, ":listo\n");
+    fprintf(f, "start \"\" \"%s\"\n", exe.c_str());
+    fprintf(f, "(goto) 2>nul & del \"%%~f0\"\n");
+    fclose(f);
+    MessageBoxW(hWnd, Utf8AWide(g_T->actualizacionLista).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
+                MB_OK | MB_ICONINFORMATION);
+    ShellExecuteA(hWnd, "open", bat.c_str(), nullptr, nullptr, SW_HIDE);
+    DestroyWindow(hWnd);
+}
+
+// Botón de Opciones: comprueba si hay una versión nueva y, si la hay,
+// pregunta si se descarga e instala. Si el repositorio no existe
+// todavía, la API devuelve 404 y se avisa de que no se pudo comprobar,
+// sin fallar.
+static void ComprobarActualizaciones(HWND hWnd) {
+    std::string etiqueta, url;
+    ResultadoActualizacion r = ConsultarActualizacion(etiqueta, url);
+    if (r == ACT_ERROR) {
+        MessageBoxW(hWnd, Utf8AWide(g_T->errorActualizacion).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+    if (r == ACT_SIN_NOVEDAD) {
+        MessageBoxW(hWnd, Utf8AWide(g_T->sinActualizacion).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
                     MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    char buf[512];
+    snprintf(buf, sizeof(buf), g_T->hayActualizacion, etiqueta.c_str());
+    if (MessageBoxW(hWnd, Utf8AWide(buf).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
+                    MB_YESNO | MB_ICONQUESTION) == IDYES)
+        InstalarActualizacion(hWnd, etiqueta, url);
+}
+
+// Hilo de la comprobación al arrancar: si hay una versión nueva, avisa
+// a la ventana principal; si no la hay o falla, no hace nada.
+static DWORD WINAPI HiloComprobarActualizacion(LPVOID p) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    HWND hWnd = (HWND)p;
+    std::string etiqueta, url;
+    if (ConsultarActualizacion(etiqueta, url) == ACT_HAY_NUEVA && IsWindow(hWnd)) {
+        DatosActualizacion* d = new DatosActualizacion{ etiqueta, url };
+        if (!PostMessageA(hWnd, WM_APP_ACTUALIZACION, 0, (LPARAM)d))
+            delete d;
+    }
+    CoUninitialize();
+    return 0;
+}
+
+// Índice del idioma en el selector de Opciones: 0 es, 1 en, 2 fr,
+// 3 de, 4 ar, 5 zh.
+static int IndiceIdioma(const std::string& codigo) {
+    if (codigo == "en") return 1;
+    if (codigo == "fr") return 2;
+    if (codigo == "de") return 3;
+    if (codigo == "ar") return 4;
+    if (codigo == "zh") return 5;
+    if (codigo == "pt") return 6;
+    return 0;
+}
+
+static std::string CodigoIdioma(int indice) {
+    switch (indice) {
+        case 1: return "en";
+        case 2: return "fr";
+        case 3: return "de";
+        case 4: return "ar";
+        case 5: return "zh";
+        case 6: return "pt";
+        default: return "es";
     }
 }
 
@@ -1678,39 +2323,45 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
     switch (msg) {
     case WM_CREATE: {
         g_hCfgVentana = hWnd;
-        g_hCfgTxtCarpeta = CreateWindowExA(0, "STATIC", g_T->etiquetaCarpeta,
+        g_hCfgTxtCarpeta = CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE, 12, 12, 380, 16, hWnd, nullptr, g_hInst, nullptr);
         g_hCfgEdit = CreateWindowExA(0, "EDIT", g_carpeta.c_str(),
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 12, 30, 292, 26, hWnd,
             (HMENU)ID_CFG_EDIT_CARPETA, g_hInst, nullptr);
-        g_hCfgBtnExaminar = CreateWindowExA(0, "BUTTON", g_T->btnExaminar,
+        g_hCfgBtnExaminar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 312, 30, 92, 26, hWnd,
             (HMENU)ID_CFG_BTN_EXAMINAR, g_hInst, nullptr);
-        g_hCfgTxtCalidad = CreateWindowExA(0, "STATIC", g_T->etiquetaCalidad,
+        g_hCfgTxtCalidad = CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE, 12, 66, 200, 16, hWnd, nullptr, g_hInst, nullptr);
         g_hCfgCombo = CreateWindowExA(0, "COMBOBOX", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 12, 84, 140, 90, hWnd,
             (HMENU)ID_CFG_COMBO_CALIDAD, g_hInst, nullptr);
-        g_hCfgTxtIdioma = CreateWindowExA(0, "STATIC", g_T->etiquetaIdioma,
+        g_hCfgTxtIdioma = CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE, 12, 120, 200, 16, hWnd, nullptr, g_hInst, nullptr);
         g_hCfgComboIdioma = CreateWindowExA(0, "COMBOBOX", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 12, 138, 180, 90, hWnd,
             (HMENU)ID_CFG_COMBO_IDIOMA, g_hInst, nullptr);
-        g_hCfgTxtTema = CreateWindowExA(0, "STATIC", g_T->etiquetaTema,
+        g_hCfgTxtTema = CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE, 12, 174, 200, 16, hWnd, nullptr, g_hInst, nullptr);
         g_hCfgComboTema = CreateWindowExA(0, "COMBOBOX", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 12, 192, 180, 90, hWnd,
             (HMENU)ID_CFG_COMBO_TEMA, g_hInst, nullptr);
-        g_hCfgBtnDonar = CreateWindowExA(0, "BUTTON", g_T->btnDonar,
+        g_hCfgBtnDonar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 228, 220, 30, hWnd,
             (HMENU)ID_CFG_BTN_DONAR, g_hInst, nullptr);
-        g_hCfgBtnActualizar = CreateWindowExA(0, "BUTTON", g_T->btnActualizar,
+        g_hCfgBtnActualizar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 240, 228, 164, 30, hWnd,
             (HMENU)ID_CFG_BTN_ACTUALIZAR, g_hInst, nullptr);
-        g_hCfgBtnAceptar = CreateWindowExA(0, "BUTTON", g_T->btnAceptar,
+        g_hCfgBtnAcerca = CreateWindowExA(0, "BUTTON", "",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 312, 120, 30, hWnd,
+            (HMENU)ID_CFG_BTN_ACERCA, g_hInst, nullptr);
+        g_hCfgBtnReportar = CreateWindowExA(0, "BUTTON", "",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 140, 312, 180, 30, hWnd,
+            (HMENU)ID_CFG_BTN_REPORTAR, g_hInst, nullptr);
+        g_hCfgBtnAceptar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | BS_DEFPUSHBUTTON, 212, 272, 92, 30, hWnd,
             (HMENU)ID_CFG_BTN_ACEPTAR, g_hInst, nullptr);
-        g_hCfgBtnCancelar = CreateWindowExA(0, "BUTTON", g_T->btnCancelar,
+        g_hCfgBtnCancelar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 312, 272, 92, 30, hWnd,
             (HMENU)ID_CFG_BTN_CANCELAR, g_hInst, nullptr);
         AplicarFuente(g_hCfgTxtCarpeta);
@@ -1724,6 +2375,8 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
         AplicarFuente(g_hCfgComboTema);
         AplicarFuente(g_hCfgBtnDonar);
         AplicarFuente(g_hCfgBtnActualizar);
+        AplicarFuente(g_hCfgBtnAcerca);
+        AplicarFuente(g_hCfgBtnReportar);
         AplicarFuente(g_hCfgBtnAceptar);
         AplicarFuente(g_hCfgBtnCancelar);
         for (int i = 0; i < 4; i++) {
@@ -1731,10 +2384,14 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
             if (atoi(CALIDADES[i]) == g_calidad)
                 SendMessageA(g_hCfgCombo, CB_SETCURSEL, i, 0);
         }
-        SendMessageA(g_hCfgComboIdioma, CB_ADDSTRING, 0, (LPARAM)"Espa\xF1ol");
-        SendMessageA(g_hCfgComboIdioma, CB_ADDSTRING, 0, (LPARAM)"English");
-        SendMessageA(g_hCfgComboIdioma, CB_SETCURSEL, g_idioma == "en" ? 1 : 0, 0);
+        const char* nombresIdioma[] = { "Español", "English", "Français",
+                                        "Deutsch", "العربية", "中文", "Português" };
+        for (int i = 0; i < 7; i++)
+            SendMessageW(g_hCfgComboIdioma, CB_ADDSTRING, 0,
+                         (LPARAM)Utf8AWide(nombresIdioma[i]).c_str());
+        SendMessageA(g_hCfgComboIdioma, CB_SETCURSEL, IndiceIdioma(g_idioma), 0);
         ReconstruirComboTema();
+        AplicarIdioma();
         AplicarTema();
         return 0;
     }
@@ -1753,15 +2410,19 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_COMMAND: {
         int id = LOWORD(wParam);
         if (id == ID_CFG_BTN_EXAMINAR) {
-            BROWSEINFOA bi = {0};
+            BROWSEINFOW bi = {0};
             bi.hwndOwner = hWnd;
-            bi.lpszTitle = g_T->tituloExaminar;
+            std::wstring titulo = Utf8AWide(g_T->tituloExaminar);
+            bi.lpszTitle = titulo.c_str();
             bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
-            LPITEMIDLIST pidl = SHBrowseForFolderA(&bi);
+            LPITEMIDLIST pidl = SHBrowseForFolderW(&bi);
             if (pidl) {
-                char ruta[MAX_PATH];
-                if (SHGetPathFromIDListA(pidl, ruta))
+                wchar_t rutaW[MAX_PATH];
+                if (SHGetPathFromIDListW(pidl, rutaW)) {
+                    char ruta[MAX_PATH] = {0};
+                    WideCharToMultiByte(CP_ACP, 0, rutaW, -1, ruta, MAX_PATH, nullptr, nullptr);
                     SetWindowTextA(g_hCfgEdit, ruta);
+                }
                 CoTaskMemFree(pidl);
             }
         } else if (id == ID_CFG_BTN_ACEPTAR) {
@@ -1772,8 +2433,7 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
             int sel = (int)SendMessageA(g_hCfgCombo, CB_GETCURSEL, 0, 0);
             if (sel >= 0 && sel < 4) g_calidad = atoi(CALIDADES[sel]);
             int selIdioma = (int)SendMessageA(g_hCfgComboIdioma, CB_GETCURSEL, 0, 0);
-            if (selIdioma == 0) g_idioma = "es";
-            else if (selIdioma == 1) g_idioma = "en";
+            g_idioma = CodigoIdioma(selIdioma);
             int selTema = (int)SendMessageA(g_hCfgComboTema, CB_GETCURSEL, 0, 0);
             if (selTema == 0) g_tema = "system";
             else if (selTema == 1) g_tema = "light";
@@ -1788,11 +2448,17 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
             ShellExecuteA(hWnd, "open", URL_DONAR, nullptr, nullptr, SW_SHOWNORMAL);
         } else if (id == ID_CFG_BTN_ACTUALIZAR) {
             ComprobarActualizaciones(hWnd);
+        } else if (id == ID_CFG_BTN_ACERCA) {
+            char buf[1024];
+            snprintf(buf, sizeof(buf), g_T->fmtAcerca, VERSION_APP);
+            MessageBoxW(hWnd, Utf8AWide(buf).c_str(), Utf8AWide(g_T->tituloAcerca).c_str(),
+                        MB_OK | MB_ICONINFORMATION);
+        } else if (id == ID_CFG_BTN_REPORTAR) {
+            ShellExecuteA(hWnd, "open", URL_REPORTAR, nullptr, nullptr, SW_SHOWNORMAL);
         } else if (id == ID_CFG_COMBO_IDIOMA && HIWORD(wParam) == CBN_SELCHANGE) {
             // Cambio inmediato de idioma: se aplica y se guarda al momento.
             int selIdioma = (int)SendMessageA(g_hCfgComboIdioma, CB_GETCURSEL, 0, 0);
-            if (selIdioma == 0) g_idioma = "es";
-            else if (selIdioma == 1) g_idioma = "en";
+            g_idioma = CodigoIdioma(selIdioma);
             GuardarConfig();
             AplicarIdioma();
         } else if (id == ID_CFG_COMBO_TEMA && HIWORD(wParam) == CBN_SELCHANGE) {
@@ -1818,12 +2484,12 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
 
 // Abre la ventana de configuración de forma modal.
 static void MostrarConfiguracion() {
-    int ancho = 420, alto = 350;
+    int ancho = 420, alto = 390;
     RECT r;
     GetWindowRect(g_hMain, &r);
     int x = r.left + ((r.right - r.left) - ancho) / 2;
     int y = r.top + ((r.bottom - r.top) - alto) / 2;
-    HWND hCfg = CreateWindowExA(WS_EX_DLGMODALFRAME, "VentanaConfig", g_T->tituloConfig,
+    HWND hCfg = CreateWindowExA(WS_EX_DLGMODALFRAME, "VentanaConfig", "",
         WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, ancho, alto,
         g_hMain, nullptr, g_hInst, nullptr);
     if (!hCfg) return;
@@ -1841,8 +2507,6 @@ static void MostrarConfiguracion() {
     }
     EnableWindow(g_hMain, TRUE);
     SetFocus(g_hMain);
-    // Refresca el texto de estado con los valores nuevos.
-    ActualizarEstadoInicial();
 }
 
 // ---------------------------------------------------------------------------
@@ -1875,15 +2539,11 @@ static void MostrarEstadoEntrada() {
     ShowWindow(g_hBtnDescargar, SW_SHOW);
     ShowWindow(g_hBtnOpciones, SW_SHOW);
     ShowWindow(g_hBtnCancelar, SW_SHOW);
-    ShowWindow(g_hBarra, SW_SHOW);
     SetWindowPos(g_hTxtEnlace, nullptr, 12, 44, 500, 16, SWP_NOZORDER);
     SetWindowPos(g_hEditUrl, nullptr, 12, 62, 500, 26, SWP_NOZORDER);
     SetWindowPos(g_hBtnDescargar, nullptr, 78, 98, 116, 32, SWP_NOZORDER);
     SetWindowPos(g_hBtnOpciones, nullptr, 204, 98, 116, 32, SWP_NOZORDER);
     SetWindowPos(g_hBtnCancelar, nullptr, 330, 98, 116, 32, SWP_NOZORDER);
-    SetWindowPos(g_hBarra, nullptr, 12, 142, 500, 22, SWP_NOZORDER);
-    SetWindowPos(g_hTxtEstadoEtiq, nullptr, 12, 172, 500, 16, SWP_NOZORDER);
-    SetWindowPos(g_hEstado, nullptr, 12, 190, 500, 26, SWP_NOZORDER);
     ShowWindow(g_hBtnAbrirArchivo, SW_HIDE);
     ShowWindow(g_hBtnAbrirCarpeta, SW_HIDE);
     ShowWindow(g_hBtnDescargarMas, SW_HIDE);
@@ -1891,16 +2551,15 @@ static void MostrarEstadoEntrada() {
     EnableWindow(g_hBtnOpciones, TRUE);
     EnableWindow(g_hBtnCancelar, FALSE);
     SetWindowTextA(g_hEditUrl, "");
-    SendMessageA(g_hBarra, PBM_SETPOS, 0, 0);
-    ActualizarEstadoInicial();
+    g_pctTitulo = -1;
     ActualizarTitulo(-1);
     PonerBotonPredeterminado(g_hBtnDescargar);
     SetFocus(g_hEditUrl);
 }
 
-// Pantalla de terminado: solo quedan el estado y las opciones de
-// después de la descarga. Los controles de entrada se ocultan con
-// SW_HIDE, así que tampoco se puede llegar a ellos con Tab.
+// Pantalla de terminado: solo quedan las opciones de después de la
+// descarga. Los controles de entrada se ocultan con SW_HIDE, así que
+// tampoco se puede llegar a ellos con Tab.
 static void MostrarEstadoTerminado() {
     g_terminado = true;
     ShowWindow(g_hTxtEnlace, SW_HIDE);
@@ -1908,18 +2567,15 @@ static void MostrarEstadoTerminado() {
     ShowWindow(g_hBtnDescargar, SW_HIDE);
     ShowWindow(g_hBtnOpciones, SW_HIDE);
     ShowWindow(g_hBtnCancelar, SW_HIDE);
-    ShowWindow(g_hBarra, SW_HIDE);
-    // Subir el estado y centrar los botones para que la ventana
-    // pequeña quede ordenada y no vacía.
-    SetWindowPos(g_hTxtEstadoEtiq, nullptr, 12, 48, 500, 16, SWP_NOZORDER);
-    SetWindowPos(g_hEstado, nullptr, 12, 66, 500, 26, SWP_NOZORDER);
+    // Centrar los botones para que la ventana pequeña quede ordenada
+    // y no vacía.
     bool archivo = !g_multi && !g_archivoDescargado.empty() &&
                    ExisteArchivo(g_archivoDescargado);
     int n = archivo ? 3 : 2;
     int anchoBtn = 160, hueco = 8;
     int total = n * anchoBtn + (n - 1) * hueco;
     int x = 12 + (500 - total) / 2;
-    int y = 104;
+    int y = 48;
     if (archivo) {
         ShowWindow(g_hBtnAbrirArchivo, SW_SHOW);
         EnableWindow(g_hBtnAbrirArchivo, TRUE);
@@ -1952,8 +2608,10 @@ static void AlPulsarDescargar() {
     char texto[8192];
     GetWindowTextA(g_hEditUrl, texto, 8192);
     std::string t = Recortar(texto);
+    // Por si un salto de línea llegó por otro camino, se vuelve espacio.
+    for (char& c : t) if (c == '\r' || c == '\n' || c == '\t') c = ' ';
     if (t.empty()) {
-        MessageBoxA(g_hMain, g_T->faltaEnlace, g_T->tituloFaltaEnlace,
+        MessageBoxW(g_hMain, Utf8AWide(g_T->faltaEnlace).c_str(), Utf8AWide(g_T->tituloFaltaEnlace).c_str(),
                     MB_OK | MB_ICONWARNING);
         return;
     }
@@ -1967,7 +2625,7 @@ static void AlPulsarDescargar() {
             enlaces.push_back(e);
     }
     if (enlaces.empty()) {
-        MessageBoxA(g_hMain, g_T->faltaEnlace, g_T->tituloFaltaEnlace,
+        MessageBoxW(g_hMain, Utf8AWide(g_T->faltaEnlace).c_str(), Utf8AWide(g_T->tituloFaltaEnlace).c_str(),
                     MB_OK | MB_ICONWARNING);
         return;
     }
@@ -1980,14 +2638,14 @@ static void AlPulsarDescargar() {
     if (faltaYt) {
         const char* msg = estadoYt == 1 ? g_T->faltaYtDlp : g_T->rotoYtDlp;
         const char* tit = estadoYt == 1 ? g_T->tituloFaltaYtDlp : g_T->tituloRotoYtDlp;
-        if (MessageBoxA(g_hMain, msg, tit,
+        if (MessageBoxW(g_hMain, Utf8AWide(msg).c_str(), Utf8AWide(tit).c_str(),
                         MB_YESNO | MB_ICONQUESTION) != IDYES)
             return;
     }
     if (faltaFf) {
         const char* msg = estadoFf == 1 ? g_T->faltaFfmpeg : g_T->rotoFfmpeg;
         const char* tit = estadoFf == 1 ? g_T->tituloFaltaFfmpeg : g_T->tituloRotoFfmpeg;
-        if (MessageBoxA(g_hMain, msg, tit,
+        if (MessageBoxW(g_hMain, Utf8AWide(msg).c_str(), Utf8AWide(tit).c_str(),
                         MB_YESNO | MB_ICONQUESTION) != IDYES)
             return;
     }
@@ -2002,9 +2660,7 @@ static void AlPulsarDescargar() {
     EnableWindow(g_hBtnDescargar, FALSE);
     EnableWindow(g_hBtnOpciones, FALSE);
     EnableWindow(g_hBtnCancelar, TRUE);
-    SendMessageA(g_hBarra, PBM_SETPOS, 0, 0);
-    SetWindowTextA(g_hEstado, g_T->empezando);
-    ActualizarTitulo(0);
+    ActualizarTitulo(-1, g_T->empezando);
     g_hHilo = CreateThread(nullptr, 0, HiloTrabajo, d, 0, nullptr);
 }
 
@@ -2013,50 +2669,40 @@ static LRESULT CALLBACK ProcPrincipal(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
     case WM_CREATE: {
         g_hMain = hWnd;
         // Título grande de la ventana, en negrita.
-        g_hTxtTitulo = CreateWindowExA(0, "STATIC", g_T->titulo,
+        g_hTxtTitulo = CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE, 12, 10, 500, 22, hWnd, (HMENU)ID_TXT_TITULO, g_hInst, nullptr);
         CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE | SS_ETCHEDHORZ, 12, 36, 500, 2, hWnd,
             (HMENU)ID_SEPARADOR, g_hInst, nullptr);
-        g_hTxtEnlace = CreateWindowExA(0, "STATIC", g_T->etiquetaEnlace,
+        g_hTxtEnlace = CreateWindowExA(0, "STATIC", "",
             WS_CHILD | WS_VISIBLE, 12, 44, 500, 16, hWnd, (HMENU)ID_TXT_ENLACE, g_hInst, nullptr);
         g_hEditUrl = CreateWindowExA(0, "EDIT", "",
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
             12, 62, 500, 26, hWnd, (HMENU)ID_EDIT_URL, g_hInst, nullptr);
+        // Al pegar, los saltos de línea se vuelven espacios (ver SubclaseEditUrl).
+        SetWindowSubclass(g_hEditUrl, SubclaseEditUrl, 0, 0);
         // Fila de botones centrada, los tres del mismo tamaño.
-        g_hBtnDescargar = CreateWindowExA(0, "BUTTON", g_T->btnDescargar,
+        g_hBtnDescargar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | BS_DEFPUSHBUTTON,
             78, 98, 116, 32, hWnd, (HMENU)ID_BTN_DESCARGAR, g_hInst, nullptr);
-        g_hBtnOpciones = CreateWindowExA(0, "BUTTON", g_T->btnOpciones,
+        g_hBtnOpciones = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
             204, 98, 116, 32, hWnd, (HMENU)ID_BTN_OPCIONES, g_hInst, nullptr);
-        g_hBtnCancelar = CreateWindowExA(0, "BUTTON", g_T->btnCancelar,
+        g_hBtnCancelar = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED,
             330, 98, 116, 32, hWnd, (HMENU)ID_BTN_CANCELAR, g_hInst, nullptr);
-        g_hBarra = CreateWindowExA(0, "msctls_progress32", "",
-            WS_CHILD | WS_VISIBLE, 12, 142, 500, 22, hWnd, (HMENU)ID_BARRA, g_hInst, nullptr);
-        SendMessageA(g_hBarra, PBM_SETRANGE, 0, MAKELPARAM(0, 100));
-        SendMessageA(g_hBarra, PBM_SETPOS, 0, 0);
-        g_hTxtEstadoEtiq = CreateWindowExA(0, "STATIC", g_T->etiquetaEstado,
-            WS_CHILD | WS_VISIBLE, 12, 172, 500, 16, hWnd, (HMENU)ID_TXT_ESTADO_ETIQ, g_hInst, nullptr);
-        // Cuadro de estado de una sola línea: un cuadro multilínea se queda
-        // con la tecla Tab (DLGC_WANTALLKEYS) y Tab/Mayús+Tab se atascan en él.
-        // De una línea, Tab y Mayús+Tab pasan por él como por cualquier control.
-        g_hEstado = CreateWindowExA(0, "EDIT", "",
-            WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_READONLY | ES_AUTOHSCROLL,
-            12, 190, 500, 26, hWnd, (HMENU)ID_TXT_ESTADO, g_hInst, nullptr);
         // Botones de después de la descarga: empiezan ocultos y solo se
-        // muestran cuando una descarga termina bien. Se crean después del
-        // cuadro de estado para que el recorrido de Tab sea: enlace,
-        // Descargar, Opciones, Cancelar, estado, Abrir archivo,
-        // Abrir carpeta, Descargar más.
-        g_hBtnAbrirArchivo = CreateWindowExA(0, "BUTTON", g_T->btnAbrirArchivo,
+        // muestran cuando una descarga termina bien. Se crean después de
+        // los de entrada para que el recorrido de Tab sea: enlace,
+        // Descargar, Opciones, Cancelar, Abrir archivo, Abrir carpeta,
+        // Descargar más.
+        g_hBtnAbrirArchivo = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED,
             12, 230, 160, 32, hWnd, (HMENU)ID_BTN_ABRIR_ARCHIVO, g_hInst, nullptr);
-        g_hBtnAbrirCarpeta = CreateWindowExA(0, "BUTTON", g_T->btnAbrirCarpeta,
+        g_hBtnAbrirCarpeta = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED,
             180, 230, 160, 32, hWnd, (HMENU)ID_BTN_ABRIR_CARPETA, g_hInst, nullptr);
-        g_hBtnDescargarMas = CreateWindowExA(0, "BUTTON", g_T->btnDescargarMas,
+        g_hBtnDescargarMas = CreateWindowExA(0, "BUTTON", "",
             WS_CHILD | WS_TABSTOP | BS_PUSHBUTTON | WS_DISABLED,
             348, 230, 160, 32, hWnd, (HMENU)ID_BTN_DESCARGAR_MAS, g_hInst, nullptr);
         SendMessageA(g_hTxtTitulo, WM_SETFONT, (WPARAM)g_fuenteTitulo, TRUE);
@@ -2065,12 +2711,10 @@ static LRESULT CALLBACK ProcPrincipal(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         AplicarFuente(g_hBtnDescargar);
         AplicarFuente(g_hBtnOpciones);
         AplicarFuente(g_hBtnCancelar);
-        AplicarFuente(g_hTxtEstadoEtiq);
-        AplicarFuente(g_hEstado);
         AplicarFuente(g_hBtnAbrirArchivo);
         AplicarFuente(g_hBtnAbrirCarpeta);
         AplicarFuente(g_hBtnDescargarMas);
-        ActualizarEstadoInicial();
+        AplicarIdioma();
         AplicarTema();
         SetFocus(g_hEditUrl);
         return 0;
@@ -2102,7 +2746,7 @@ static LRESULT CALLBACK ProcPrincipal(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         else if (id == ID_BTN_CANCELAR) {
             g_cancelar = true;
             if (g_hHijo) TerminateProcess(g_hHijo, 1);
-            SetWindowTextA(g_hEstado, g_T->cancelando);
+            ActualizarTitulo(-1, g_T->cancelando);
             EnableWindow(g_hBtnCancelar, FALSE);
         } else if (id == ID_BTN_OPCIONES) {
             MostrarConfiguracion();
@@ -2129,26 +2773,36 @@ static LRESULT CALLBACK ProcPrincipal(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         int pct = (int)wParam;
         char* texto = (char*)lParam;
         if (pct >= 0 && pct <= 100) {
-            SendMessageA(g_hBarra, PBM_SETPOS, pct, 0);
-            ActualizarTitulo(pct);
+            // Porcentaje nuevo: se guarda y se muestra.
+            g_pctTitulo = pct;
+            ActualizarTitulo(pct, texto ? texto : "");
+        } else if (pct == -2) {
+            // Empieza un video nuevo: se olvida el porcentaje anterior.
+            g_pctTitulo = -1;
+            ActualizarTitulo(-1, texto ? texto : "");
+        } else if (texto) {
+            // Solo cambió el texto: el porcentaje se mantiene, para que
+            // no desaparezca cada vez que yt-dlp escribe otra línea.
+            ActualizarTitulo(g_pctTitulo, texto);
         }
-        if (texto) {
-            SetWindowTextA(g_hEstado, texto);
-            free(texto);
-        }
+        if (texto) free(texto);
         return 0;
     }
     case WM_APP_FIN: {
         bool exito = (wParam != 0);
         char* texto = (char*)lParam;
-        SendMessageA(g_hBarra, PBM_SETPOS, exito ? 100 : 0, 0);
+        g_pctTitulo = -1;
         ActualizarTitulo(-1);
         if (texto) {
-            SetWindowTextA(g_hEstado, texto);
+            // Si falló, se avisa con un cuadro de diálogo: ya no hay
+            // cuadro de estado donde mostrar el error.
+            if (!exito && strcmp(texto, g_T->cancelado) != 0)
+                MessageBoxW(hWnd, Utf8AWide(texto).c_str(), Utf8AWide("Downyt").c_str(),
+                            MB_OK | MB_ICONWARNING);
             free(texto);
         }
         if (exito) {
-            // Descarga terminada bien: solo quedan el estado y las opciones.
+            // Descarga terminada bien: solo quedan las opciones.
             MostrarEstadoTerminado();
         } else {
             EnableWindow(g_hBtnDescargar, TRUE);
@@ -2158,10 +2812,24 @@ static LRESULT CALLBACK ProcPrincipal(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
         if (g_hHilo) { CloseHandle(g_hHilo); g_hHilo = nullptr; }
         return 0;
     }
+    case WM_APP_ACTUALIZACION: {
+        // La comprobación al arrancar encontró una versión nueva.
+        DatosActualizacion* d = (DatosActualizacion*)lParam;
+        if (!d) return 0;
+        if (g_hHilo) { delete d; return 0; }  // Descarga en curso: se ofrece en el próximo arranque.
+        char buf[512];
+        snprintf(buf, sizeof(buf), g_T->hayActualizacion, d->etiqueta.c_str());
+        int r = MessageBoxW(hWnd, Utf8AWide(buf).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
+                            MB_YESNO | MB_ICONQUESTION);
+        std::string etiqueta = d->etiqueta, url = d->url;
+        delete d;
+        if (r == IDYES) InstalarActualizacion(hWnd, etiqueta, url);
+        return 0;
+    }
     case WM_CLOSE: {
         if (g_hHilo) {
             // Hay una descarga en curso: avisar antes de cerrar.
-            int r = MessageBoxA(hWnd, g_T->cerrarPregunta, g_T->cerrarTitulo,
+            int r = MessageBoxW(hWnd, Utf8AWide(g_T->cerrarPregunta).c_str(), Utf8AWide(g_T->cerrarTitulo).c_str(),
                                 MB_YESNO | MB_ICONWARNING);
             if (r != IDYES) return 0;
             g_cancelar = true;
@@ -2228,6 +2896,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow) {
     if (!g_hMain) return 1;
     ShowWindow(g_hMain, nCmdShow);
     UpdateWindow(g_hMain);
+
+    // Comprueba si hay una versión nueva al arrancar, en segundo plano.
+    HANDLE hHiloAct = CreateThread(nullptr, 0, HiloComprobarActualizacion, g_hMain, 0, nullptr);
+    if (hHiloAct) CloseHandle(hHiloAct);
 
     MSG msg;
     while (GetMessageA(&msg, nullptr, 0, 0) > 0) {
