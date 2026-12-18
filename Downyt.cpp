@@ -36,6 +36,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
+#include <commdlg.h>
 #include <shlobj.h>
 #include <shellapi.h>
 #include <knownfolders.h>
@@ -76,13 +77,17 @@
 #define ID_CFG_BTN_ACTUALIZAR 210
 #define ID_CFG_BTN_ACERCA  211
 #define ID_CFG_BTN_REPORTAR 212
+#define ID_CFG_EDIT_YTDLP 213
+#define ID_CFG_BTN_YTDLP 214
+#define ID_CFG_EDIT_FFMPEG 215
+#define ID_CFG_BTN_FFMPEG 216
 
 // Mensajes propios entre el hilo de trabajo y la ventana principal.
 #define WM_APP_PROGRESO (WM_APP + 1)  // wParam = porcentaje (-1 = sin cambio), lParam = char* (hay que liberarlo con free)
 #define WM_APP_FIN      (WM_APP + 2)  // wParam = 1 éxito / 0 error, lParam = char* mensaje (hay que liberarlo con free)
 #define WM_APP_ACTUALIZACION (WM_APP + 3)  // lParam = DatosActualizacion* (hay que liberarlo con delete)
 
-static const char* VERSION_APP = "1.0.4";
+static const char* VERSION_APP = "1.0.5";
 static const char* URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 static const char* URL_FFMPEG_ZIP = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 static const char* URL_API_ACTUALIZACIONES = "https://api.github.com/repos/Nadayy/Downyt/releases/latest";
@@ -152,6 +157,8 @@ static std::string g_carpeta;         // carpeta de descargas
 static int g_calidad = 192;           // calidad MP3 en kbps
 static std::string g_idioma = "es";   // "es" | "en" | "fr" | "de" | "ar" | "zh"
 static std::string g_tema = "system"; // "system" | "light" | "dark"
+static std::string g_rutaYtDlp;       // ruta elegida de yt-dlp.exe (vacía = junto al exe)
+static std::string g_rutaFfmpeg;      // ruta elegida de ffmpeg.exe (vacía = junto al exe)
 
 // Controles de la ventana de configuración (se definen más abajo;
 // se declaran aquí porque AplicarTema los usa).
@@ -166,6 +173,8 @@ static HWND g_hCfgBtnDonar = nullptr;
 static HWND g_hCfgBtnActualizar = nullptr;
 static HWND g_hCfgBtnAcerca = nullptr;
 static HWND g_hCfgBtnReportar = nullptr;
+static HWND g_hCfgBtnYtDlp = nullptr;
+static HWND g_hCfgBtnFfmpeg = nullptr;
 
 // Fuentes (Segoe UI, la fuente normal de Windows).
 static HFONT g_fuente = nullptr;
@@ -253,6 +262,11 @@ struct Textos {
     const char* tituloAcerca;
     const char* fmtAcerca;          // "Downyt %s\n\n..."
     const char* btnReportar;
+    const char* etiquetaYtDlp;
+    const char* etiquetaFfmpeg;
+    const char* btnSi;
+    const char* btnNo;
+    const char* idiomaSistema;
 };
 
 static const Textos TEXTOS_ES = {
@@ -309,7 +323,7 @@ static const Textos TEXTOS_ES = {
     "ffmpeg roto",
     "Buscando actualizaciones...",
     "Hay una versión nueva: %s. ¿Descargarla e instalarla ahora?",
-    "Actualización disponible",
+    "Actualización",
     "Ya tienes la versión más reciente.",
     "No se pudo comprobar si hay actualizaciones. Revisa tu conexión a internet.",
     "Descargando la actualización...",
@@ -324,7 +338,12 @@ static const Textos TEXTOS_ES = {
     "Acerca de",
     "Acerca de Downyt",
     "Downyt %s\n\nAplicación pequeña para Windows que descarga audio de YouTube como MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
-    "Reportar un problema"
+    "Reportar un problema",
+    "Ruta de yt-dlp.exe (vacío = junto a Downyt):",
+    "Ruta de ffmpeg.exe (vacío = junto a Downyt):",
+    "Sí",
+    "No",
+    "Idioma del sistema",
 };
 
 static const Textos TEXTOS_EN = {
@@ -381,7 +400,7 @@ static const Textos TEXTOS_EN = {
     "ffmpeg broken",
     "Checking for updates...",
     "A new version is available: %s. Download and install it now?",
-    "Update available",
+    "Update",
     "You already have the latest version.",
     "Could not check for updates. Check your internet connection.",
     "Downloading the update...",
@@ -396,7 +415,12 @@ static const Textos TEXTOS_EN = {
     "About",
     "About Downyt",
     "Downyt %s\n\nSmall Windows app that downloads YouTube audio as MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
-    "Report a problem"
+    "Report a problem",
+    "yt-dlp.exe path (empty = next to Downyt):",
+    "ffmpeg.exe path (empty = next to Downyt):",
+    "Yes",
+    "No",
+    "System language",
 };
 
 static const Textos TEXTOS_FR = {
@@ -453,7 +477,7 @@ static const Textos TEXTOS_FR = {
     "ffmpeg cassé",
     "Recherche de mises à jour...",
     "Une nouvelle version est disponible : %s. La télécharger et l'installer maintenant ?",
-    "Mise à jour disponible",
+    "Mise à jour",
     "Vous avez déjà la dernière version.",
     "Impossible de vérifier les mises à jour. Vérifiez votre connexion internet.",
     "Téléchargement de la mise à jour...",
@@ -468,7 +492,12 @@ static const Textos TEXTOS_FR = {
     "À propos",
     "À propos de Downyt",
     "Downyt %s\n\nPetite application Windows qui télécharge l'audio YouTube en MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
-    "Signaler un problème"
+    "Signaler un problème",
+    "Chemin de yt-dlp.exe (vide = à côté de Downyt) :",
+    "Chemin de ffmpeg.exe (vide = à côté de Downyt) :",
+    "Oui",
+    "Non",
+    "Langue du système",
 };
 
 static const Textos TEXTOS_DE = {
@@ -525,7 +554,7 @@ static const Textos TEXTOS_DE = {
     "ffmpeg beschädigt",
     "Es wird nach Updates gesucht...",
     "Eine neue Version ist verfügbar: %s. Jetzt herunterladen und installieren?",
-    "Update verfügbar",
+    "Update",
     "Sie haben bereits die neueste Version.",
     "Updates konnten nicht geprüft werden. Überprüfen Sie Ihre Internetverbindung.",
     "Update wird heruntergeladen...",
@@ -540,7 +569,12 @@ static const Textos TEXTOS_DE = {
     "Über",
     "Über Downyt",
     "Downyt %s\n\nKleine Windows-App, die YouTube-Audio als MP3 herunterlädt.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
-    "Problem melden"
+    "Problem melden",
+    "Pfad zu yt-dlp.exe (leer = neben Downyt):",
+    "Pfad zu ffmpeg.exe (leer = neben Downyt):",
+    "Ja",
+    "Nein",
+    "Systemsprache",
 };
 
 static const Textos TEXTOS_AR = {
@@ -597,7 +631,7 @@ static const Textos TEXTOS_AR = {
     "ffmpeg معطوب",
     "جارٍ التحقق من وجود تحديثات...",
     "يتوفر إصدار جديد: %s. هل تريد تنزيله وتثبيته الآن؟",
-    "يتوفر تحديث",
+    "تحديث",
     "لديك بالفعل أحدث إصدار.",
     "تعذّر التحقق من وجود تحديثات. تحقق من اتصالك بالإنترنت.",
     "جارٍ تنزيل التحديث...",
@@ -612,7 +646,12 @@ static const Textos TEXTOS_AR = {
     "حول",
     "حول Downyt",
     "Downyt %s\n\nتطبيق Windows صغير يقوم بتنزيل صوت يوتيوب بصيغة MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
-    "الإبلاغ عن مشكلة"
+    "الإبلاغ عن مشكلة",
+    "مسار yt-dlp.exe (فارغ = بجانب Downyt):",
+    "مسار ffmpeg.exe (فارغ = بجانب Downyt):",
+    "نعم",
+    "لا",
+    "لغة النظام",
 };
 
 static const Textos TEXTOS_ZH = {
@@ -669,7 +708,7 @@ static const Textos TEXTOS_ZH = {
     "ffmpeg 已损坏",
     "正在检查更新...",
     "有新版本：%s。现在下载并安装吗？",
-    "有可用更新",
+    "更新",
     "你已拥有最新版本。",
     "无法检查更新。请检查网络连接。",
     "正在下载更新...",
@@ -684,7 +723,12 @@ static const Textos TEXTOS_ZH = {
     "关于",
     "关于 Downyt",
     "Downyt %s\n\n一款小巧的 Windows 应用，可将 YouTube 音频下载为 MP3。\nEspañol, English, Français, Deutsch, العربية, 中文, Português。\n\nhttps://github.com/Nadayy/Downyt",
-    "报告问题"
+    "报告问题",
+    "yt-dlp.exe 路径（留空 = 与 Downyt 同一文件夹）：",
+    "ffmpeg.exe 路径（留空 = 与 Downyt 同一文件夹）：",
+    "是",
+    "否",
+    "系统语言",
 };
 
 static const Textos TEXTOS_PT = {
@@ -741,7 +785,7 @@ static const Textos TEXTOS_PT = {
     "ffmpeg quebrado",
     "Buscando atualizações...",
     "Há uma versão nova: %s. Baixar e instalar agora?",
-    "Atualização disponível",
+    "Atualização",
     "Você já tem a versão mais recente.",
     "Não foi possível verificar se há atualizações. Verifique sua conexão com a internet.",
     "Baixando a atualização...",
@@ -756,7 +800,12 @@ static const Textos TEXTOS_PT = {
     "Sobre",
     "Sobre o Downyt",
     "Downyt %s\n\nAplicativo pequeno para Windows que baixa áudio do YouTube como MP3.\nEspañol, English, Français, Deutsch, العربية, 中文, Português.\n\nhttps://github.com/Nadayy/Downyt",
-    "Relatar um problema"
+    "Relatar um problema",
+    "Caminho do yt-dlp.exe (vazio = ao lado do Downyt):",
+    "Caminho do ffmpeg.exe (vazio = ao lado do Downyt):",
+    "Sim",
+    "Não",
+    "Idioma do sistema",
 };
 
 static const Textos* g_T = &TEXTOS_ES;
@@ -785,6 +834,9 @@ static std::string DetectarIdiomaSistema() {
         case LANG_PORTUGUESE: return "pt";
         default:           return "en";
     }
+}
+static std::string IdiomaEfectivo(const std::string& codigo) {
+    return codigo == "system" ? DetectarIdiomaSistema() : codigo;
 }
 
 // ---------------------------------------------------------------------------
@@ -910,7 +962,7 @@ static void AplicarTema() {
             if (oscuro) SetWindowTheme(h, L"", L"");
             else SetWindowTheme(h, NULL, NULL);
         }
-        HWND btns[] = { g_hCfgBtnExaminar, g_hCfgBtnAceptar, g_hCfgBtnCancelar,
+        HWND btns[] = { g_hCfgBtnExaminar, g_hCfgBtnYtDlp, g_hCfgBtnFfmpeg, g_hCfgBtnAceptar, g_hCfgBtnCancelar,
                         g_hCfgBtnDonar, g_hCfgBtnActualizar };
         for (HWND h : btns) {
             if (!h) continue;
@@ -939,6 +991,19 @@ static std::string RutaIni() {
     return CarpetaExe() + "\\Downyt.ini";
 }
 
+// Ruta que se usa de verdad para cada dependencia: la elegida en
+// Opciones si hay una, o la de junto a Downyt.exe si está vacía.
+static std::string RutaYtDlp() {
+    return g_rutaYtDlp.empty() ? CarpetaExe() + "\\yt-dlp.exe" : g_rutaYtDlp;
+}
+static std::string RutaFfmpeg() {
+    return g_rutaFfmpeg.empty() ? CarpetaExe() + "\\ffmpeg.exe" : g_rutaFfmpeg;
+}
+static std::string CarpetaDe(const std::string& ruta) {
+    size_t p = ruta.find_last_of("\\/");
+    return p == std::string::npos ? CarpetaExe() : ruta.substr(0, p);
+}
+
 static bool ExisteArchivo(const std::string& ruta) {
     DWORD a = GetFileAttributesA(ruta.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
@@ -964,22 +1029,28 @@ static void CargarConfig() {
     g_calidad = GetPrivateProfileIntA("Config", "Calidad", 192, RutaIni().c_str());
     if (g_calidad != 128 && g_calidad != 192 && g_calidad != 256 && g_calidad != 320)
         g_calidad = 192;
-    char idioma[8] = {0};
-    GetPrivateProfileStringA("Config", "Idioma", "", idioma, 8, RutaIni().c_str());
+    char idioma[16] = {0};
+    GetPrivateProfileStringA("Config", "Idioma", "", idioma, 16, RutaIni().c_str());
     if (strcmp(idioma, "es") == 0 || strcmp(idioma, "en") == 0 ||
         strcmp(idioma, "fr") == 0 || strcmp(idioma, "de") == 0 ||
         strcmp(idioma, "ar") == 0 || strcmp(idioma, "zh") == 0 ||
-        strcmp(idioma, "pt") == 0)
+        strcmp(idioma, "pt") == 0 || strcmp(idioma, "system") == 0)
         g_idioma = idioma;
     else
-        g_idioma = DetectarIdiomaSistema();
-    g_T = TextosParaIdioma(g_idioma);
+        g_idioma = "system";
+    g_T = TextosParaIdioma(IdiomaEfectivo(g_idioma));
     char tema[16] = {0};
     GetPrivateProfileStringA("Config", "Tema", "", tema, 16, RutaIni().c_str());
     if (strcmp(tema, "light") == 0 || strcmp(tema, "dark") == 0)
         g_tema = tema;
     else
         g_tema = "system";
+    char rutaDep[MAX_PATH] = {0};
+    GetPrivateProfileStringA("Config", "YtDlp", "", rutaDep, MAX_PATH, RutaIni().c_str());
+    g_rutaYtDlp = rutaDep;
+    rutaDep[0] = 0;
+    GetPrivateProfileStringA("Config", "Ffmpeg", "", rutaDep, MAX_PATH, RutaIni().c_str());
+    g_rutaFfmpeg = rutaDep;
 }
 
 static void GuardarConfig() {
@@ -987,6 +1058,8 @@ static void GuardarConfig() {
     WritePrivateProfileStringA("Config", "Calidad", std::to_string(g_calidad).c_str(), RutaIni().c_str());
     WritePrivateProfileStringA("Config", "Idioma", g_idioma.c_str(), RutaIni().c_str());
     WritePrivateProfileStringA("Config", "Tema", g_tema.c_str(), RutaIni().c_str());
+    WritePrivateProfileStringA("Config", "YtDlp", g_rutaYtDlp.c_str(), RutaIni().c_str());
+    WritePrivateProfileStringA("Config", "Ffmpeg", g_rutaFfmpeg.c_str(), RutaIni().c_str());
 }
 
 // Crea la carpeta (y las carpetas padre si hacen falta).
@@ -1285,7 +1358,7 @@ static bool DescargarFfmpeg(const std::string& exeDir) {
     GetTempPathA(MAX_PATH, tmp);
     std::string carpetaTmp = std::string(tmp) + "ffmpeg_descarga";
     std::string zip = std::string(tmp) + "ffmpeg-release-essentials.zip";
-    std::string destino = exeDir + "\\ffmpeg.exe";
+    std::string destino = RutaFfmpeg();
 
     BorrarCarpetaRecursiva(carpetaTmp);
     DeleteFileA(zip.c_str());
@@ -1582,7 +1655,7 @@ static void AsegurarArchivoFinal() {
 // devuelve las líneas de su salida. Se lee hasta que el proceso
 // termina, así que da igual si su salida llega en directo o en bloque.
 static bool CapturarYtDlp(const std::string& args, std::vector<std::string>& lineas) {
-    std::string ytDlp = CarpetaExe() + "\\yt-dlp.exe";
+    std::string ytDlp = RutaYtDlp();
     std::string comando = "\"" + ytDlp + "\" " + args;
     SECURITY_ATTRIBUTES sa = {0};
     sa.nLength = sizeof(sa);
@@ -1666,7 +1739,7 @@ static std::vector<InfoVideo> ObtenerInfo(const std::string& url) {
 // Devuelve true si yt-dlp terminó sin errores.
 static bool EjecutarYtDlp(const std::string& url) {
     std::string exeDir = CarpetaExe();
-    std::string ytDlp = exeDir + "\\yt-dlp.exe";
+    std::string ytDlp = RutaYtDlp();
 
     // Estado de este enlace: tipo, nombre, canción, elemento y carpeta.
     g_tipoActual = TipoDeEnlace(url);
@@ -1706,7 +1779,7 @@ static bool EjecutarYtDlp(const std::string& url) {
         " --audio-quality " + std::to_string(g_calidad) +
         " --yes-playlist --concurrent-fragments 4"
         " --print after_move:filepath"
-        " --ffmpeg-location \"" + exeDir + "\""
+        " --ffmpeg-location \"" + CarpetaDe(RutaFfmpeg()) + "\""
         " -o \"" + plantilla + "\""
         " \"" + url + "\"";
 
@@ -1959,7 +2032,7 @@ static DWORD WINAPI HiloTrabajo(LPVOID param) {
 
     if (d->descargarYtDlp) {
         PostProgreso(-1, g_T->descargandoYtDlp);
-        if (!DescargarArchivo(URL_YTDLP, exeDir + "\\yt-dlp.exe", g_T->descargandoYtDlp)) {
+        if (!DescargarArchivo(URL_YTDLP, RutaYtDlp(), g_T->descargandoYtDlp)) {
             PostFin(false, g_T->errorYtDlp);
             delete d; CoUninitialize();
             return 1;
@@ -2055,6 +2128,10 @@ static HWND g_hCfgEdit = nullptr;
 static HWND g_hCfgTxtCalidad = nullptr;
 static HWND g_hCfgTxtIdioma = nullptr;
 static HWND g_hCfgTxtTema = nullptr;
+static HWND g_hCfgTxtYtDlp = nullptr;
+static HWND g_hCfgEditYtDlp = nullptr;
+static HWND g_hCfgTxtFfmpeg = nullptr;
+static HWND g_hCfgEditFfmpeg = nullptr;
 static const char* CALIDADES[] = { "128", "192", "256", "320" };
 
 static void AplicarFuente(HWND h) {
@@ -2076,8 +2153,10 @@ static void ReconstruirComboTema() {
 
 // Aplica el idioma actual a todos los textos de la ventana principal
 // y de la ventana de configuración (si está abierta).
+static int IndiceIdioma(const std::string& codigo);
+static bool g_reconstruyendoIdioma = false;
 static void AplicarIdioma() {
-    g_T = TextosParaIdioma(g_idioma);
+    g_T = TextosParaIdioma(IdiomaEfectivo(g_idioma));
     if (g_hMain) {
         if (g_hTxtTitulo) SetWindowTextW(g_hTxtTitulo, Utf8AWide(g_T->titulo).c_str());
         SetWindowTextW(g_hTxtEnlace, Utf8AWide(g_T->etiquetaEnlace).c_str());
@@ -2096,6 +2175,10 @@ static void AplicarIdioma() {
         SetWindowTextW(g_hCfgTxtCalidad, Utf8AWide(g_T->etiquetaCalidad).c_str());
         SetWindowTextW(g_hCfgTxtIdioma, Utf8AWide(g_T->etiquetaIdioma).c_str());
         SetWindowTextW(g_hCfgTxtTema, Utf8AWide(g_T->etiquetaTema).c_str());
+        if (g_hCfgTxtYtDlp) SetWindowTextW(g_hCfgTxtYtDlp, Utf8AWide(g_T->etiquetaYtDlp).c_str());
+        if (g_hCfgTxtFfmpeg) SetWindowTextW(g_hCfgTxtFfmpeg, Utf8AWide(g_T->etiquetaFfmpeg).c_str());
+        if (g_hCfgBtnYtDlp) SetWindowTextW(g_hCfgBtnYtDlp, Utf8AWide(g_T->btnExaminar).c_str());
+        if (g_hCfgBtnFfmpeg) SetWindowTextW(g_hCfgBtnFfmpeg, Utf8AWide(g_T->btnExaminar).c_str());
         SetWindowTextW(g_hCfgBtnDonar, Utf8AWide(g_T->btnDonar).c_str());
         SetWindowTextW(g_hCfgBtnActualizar, Utf8AWide(g_T->btnActualizar).c_str());
         SetWindowTextW(g_hCfgBtnAceptar, Utf8AWide(g_T->btnAceptar).c_str());
@@ -2103,6 +2186,18 @@ static void AplicarIdioma() {
         if (g_hCfgBtnAcerca) SetWindowTextW(g_hCfgBtnAcerca, Utf8AWide(g_T->btnAcerca).c_str());
         if (g_hCfgBtnReportar) SetWindowTextW(g_hCfgBtnReportar, Utf8AWide(g_T->btnReportar).c_str());
         ReconstruirComboTema();
+        if (g_hCfgComboIdioma && !g_reconstruyendoIdioma) {
+            g_reconstruyendoIdioma = true;
+            int sel = IndiceIdioma(g_idioma);
+            SendMessageA(g_hCfgComboIdioma, CB_RESETCONTENT, 0, 0);
+            const char* nombres[] = { g_T->idiomaSistema, "Deutsch", "English", "Español",
+                                      "Français", "Português", "العربية", "中文" };
+            for (int i = 0; i < 8; i++)
+                SendMessageW(g_hCfgComboIdioma, CB_ADDSTRING, 0,
+                             (LPARAM)Utf8AWide(nombres[i]).c_str());
+            SendMessageA(g_hCfgComboIdioma, CB_SETCURSEL, sel, 0);
+            g_reconstruyendoIdioma = false;
+        }
     }
 }
 
@@ -2298,24 +2393,26 @@ static DWORD WINAPI HiloComprobarActualizacion(LPVOID p) {
 // Índice del idioma en el selector de Opciones: 0 es, 1 en, 2 fr,
 // 3 de, 4 ar, 5 zh.
 static int IndiceIdioma(const std::string& codigo) {
-    if (codigo == "en") return 1;
-    if (codigo == "fr") return 2;
-    if (codigo == "de") return 3;
-    if (codigo == "ar") return 4;
-    if (codigo == "zh") return 5;
-    if (codigo == "pt") return 6;
+    if (codigo == "de") return 1;
+    if (codigo == "en") return 2;
+    if (codigo == "es") return 3;
+    if (codigo == "fr") return 4;
+    if (codigo == "pt") return 5;
+    if (codigo == "ar") return 6;
+    if (codigo == "zh") return 7;
     return 0;
 }
 
 static std::string CodigoIdioma(int indice) {
     switch (indice) {
-        case 1: return "en";
-        case 2: return "fr";
-        case 3: return "de";
-        case 4: return "ar";
-        case 5: return "zh";
-        case 6: return "pt";
-        default: return "es";
+        case 1: return "de";
+        case 2: return "en";
+        case 3: return "es";
+        case 4: return "fr";
+        case 5: return "pt";
+        case 6: return "ar";
+        case 7: return "zh";
+        default: return "system";
     }
 }
 
@@ -2346,23 +2443,39 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
         g_hCfgComboTema = CreateWindowExA(0, "COMBOBOX", "",
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL, 12, 192, 180, 90, hWnd,
             (HMENU)ID_CFG_COMBO_TEMA, g_hInst, nullptr);
+        g_hCfgTxtYtDlp = CreateWindowExA(0, "STATIC", "",
+            WS_CHILD | WS_VISIBLE, 12, 228, 380, 16, hWnd, nullptr, g_hInst, nullptr);
+        g_hCfgEditYtDlp = CreateWindowExA(0, "EDIT", g_rutaYtDlp.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 12, 246, 292, 26, hWnd,
+            (HMENU)ID_CFG_EDIT_YTDLP, g_hInst, nullptr);
+        g_hCfgBtnYtDlp = CreateWindowExA(0, "BUTTON", "",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 312, 246, 92, 26, hWnd,
+            (HMENU)ID_CFG_BTN_YTDLP, g_hInst, nullptr);
+        g_hCfgTxtFfmpeg = CreateWindowExA(0, "STATIC", "",
+            WS_CHILD | WS_VISIBLE, 12, 282, 380, 16, hWnd, nullptr, g_hInst, nullptr);
+        g_hCfgEditFfmpeg = CreateWindowExA(0, "EDIT", g_rutaFfmpeg.c_str(),
+            WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 12, 300, 292, 26, hWnd,
+            (HMENU)ID_CFG_EDIT_FFMPEG, g_hInst, nullptr);
+        g_hCfgBtnFfmpeg = CreateWindowExA(0, "BUTTON", "",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 312, 300, 92, 26, hWnd,
+            (HMENU)ID_CFG_BTN_FFMPEG, g_hInst, nullptr);
         g_hCfgBtnDonar = CreateWindowExA(0, "BUTTON", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 228, 220, 30, hWnd,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 336, 220, 30, hWnd,
             (HMENU)ID_CFG_BTN_DONAR, g_hInst, nullptr);
         g_hCfgBtnActualizar = CreateWindowExA(0, "BUTTON", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 240, 228, 164, 30, hWnd,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 240, 336, 164, 30, hWnd,
             (HMENU)ID_CFG_BTN_ACTUALIZAR, g_hInst, nullptr);
         g_hCfgBtnAcerca = CreateWindowExA(0, "BUTTON", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 312, 120, 30, hWnd,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 12, 420, 120, 30, hWnd,
             (HMENU)ID_CFG_BTN_ACERCA, g_hInst, nullptr);
         g_hCfgBtnReportar = CreateWindowExA(0, "BUTTON", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 140, 312, 180, 30, hWnd,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 140, 420, 180, 30, hWnd,
             (HMENU)ID_CFG_BTN_REPORTAR, g_hInst, nullptr);
         g_hCfgBtnAceptar = CreateWindowExA(0, "BUTTON", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | BS_DEFPUSHBUTTON, 212, 272, 92, 30, hWnd,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | BS_DEFPUSHBUTTON, 212, 380, 92, 30, hWnd,
             (HMENU)ID_CFG_BTN_ACEPTAR, g_hInst, nullptr);
         g_hCfgBtnCancelar = CreateWindowExA(0, "BUTTON", "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 312, 272, 92, 30, hWnd,
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 312, 380, 92, 30, hWnd,
             (HMENU)ID_CFG_BTN_CANCELAR, g_hInst, nullptr);
         AplicarFuente(g_hCfgTxtCarpeta);
         AplicarFuente(g_hCfgEdit);
@@ -2373,6 +2486,12 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
         AplicarFuente(g_hCfgComboIdioma);
         AplicarFuente(g_hCfgTxtTema);
         AplicarFuente(g_hCfgComboTema);
+        AplicarFuente(g_hCfgTxtYtDlp);
+        AplicarFuente(g_hCfgEditYtDlp);
+        AplicarFuente(g_hCfgBtnYtDlp);
+        AplicarFuente(g_hCfgTxtFfmpeg);
+        AplicarFuente(g_hCfgEditFfmpeg);
+        AplicarFuente(g_hCfgBtnFfmpeg);
         AplicarFuente(g_hCfgBtnDonar);
         AplicarFuente(g_hCfgBtnActualizar);
         AplicarFuente(g_hCfgBtnAcerca);
@@ -2384,9 +2503,9 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
             if (atoi(CALIDADES[i]) == g_calidad)
                 SendMessageA(g_hCfgCombo, CB_SETCURSEL, i, 0);
         }
-        const char* nombresIdioma[] = { "Español", "English", "Français",
-                                        "Deutsch", "العربية", "中文", "Português" };
-        for (int i = 0; i < 7; i++)
+        const char* nombresIdioma[] = { g_T->idiomaSistema, "Deutsch", "English", "Español",
+                                        "Français", "Português", "العربية", "中文" };
+        for (int i = 0; i < 8; i++)
             SendMessageW(g_hCfgComboIdioma, CB_ADDSTRING, 0,
                          (LPARAM)Utf8AWide(nombresIdioma[i]).c_str());
         SendMessageA(g_hCfgComboIdioma, CB_SETCURSEL, IndiceIdioma(g_idioma), 0);
@@ -2425,11 +2544,31 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
                 }
                 CoTaskMemFree(pidl);
             }
+        } else if (id == ID_CFG_BTN_YTDLP || id == ID_CFG_BTN_FFMPEG) {
+            bool esYt = id == ID_CFG_BTN_YTDLP;
+            wchar_t rutaW[MAX_PATH] = {0};
+            OPENFILENAMEW ofn = {0};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = hWnd;
+            ofn.lpstrFilter = esYt ? L"yt-dlp.exe\0yt-dlp.exe\0*.exe\0*.exe\0" : L"ffmpeg.exe\0ffmpeg.exe\0*.exe\0*.exe\0";
+            ofn.lpstrFile = rutaW;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&ofn)) {
+                char ruta[MAX_PATH] = {0};
+                WideCharToMultiByte(CP_ACP, 0, rutaW, -1, ruta, MAX_PATH, nullptr, nullptr);
+                SetWindowTextA(esYt ? g_hCfgEditYtDlp : g_hCfgEditFfmpeg, ruta);
+            }
         } else if (id == ID_CFG_BTN_ACEPTAR) {
             char carpeta[MAX_PATH];
             GetWindowTextA(g_hCfgEdit, carpeta, MAX_PATH);
             std::string c = Recortar(carpeta);
             if (!c.empty()) g_carpeta = c;
+            char rutaDep[MAX_PATH];
+            GetWindowTextA(g_hCfgEditYtDlp, rutaDep, MAX_PATH);
+            g_rutaYtDlp = Recortar(rutaDep);
+            GetWindowTextA(g_hCfgEditFfmpeg, rutaDep, MAX_PATH);
+            g_rutaFfmpeg = Recortar(rutaDep);
             int sel = (int)SendMessageA(g_hCfgCombo, CB_GETCURSEL, 0, 0);
             if (sel >= 0 && sel < 4) g_calidad = atoi(CALIDADES[sel]);
             int selIdioma = (int)SendMessageA(g_hCfgComboIdioma, CB_GETCURSEL, 0, 0);
@@ -2455,7 +2594,7 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
                         MB_OK | MB_ICONINFORMATION);
         } else if (id == ID_CFG_BTN_REPORTAR) {
             ShellExecuteA(hWnd, "open", URL_REPORTAR, nullptr, nullptr, SW_SHOWNORMAL);
-        } else if (id == ID_CFG_COMBO_IDIOMA && HIWORD(wParam) == CBN_SELCHANGE) {
+        } else if (id == ID_CFG_COMBO_IDIOMA && HIWORD(wParam) == CBN_SELCHANGE && !g_reconstruyendoIdioma) {
             // Cambio inmediato de idioma: se aplica y se guarda al momento.
             int selIdioma = (int)SendMessageA(g_hCfgComboIdioma, CB_GETCURSEL, 0, 0);
             g_idioma = CodigoIdioma(selIdioma);
@@ -2484,7 +2623,7 @@ static LRESULT CALLBACK ProcConfig(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lP
 
 // Abre la ventana de configuración de forma modal.
 static void MostrarConfiguracion() {
-    int ancho = 420, alto = 390;
+    int ancho = 420, alto = 498;
     RECT r;
     GetWindowRect(g_hMain, &r);
     int x = r.left + ((r.right - r.left) - ancho) / 2;
@@ -2603,6 +2742,98 @@ static std::string CarpetaParaAbrir() {
     return g_carpetaDescarga.empty() ? g_carpeta : g_carpetaDescarga;
 }
 
+
+// Pregunta cuando falta yt-dlp o ffmpeg: Sí (descargar), No, o
+// Examinar... para elegir una copia que ya esté en el PC.
+// Devuelve 1 = descargar, 0 = no, 2 = eligió una copia que funciona.
+static int g_respuestaDep = 0;
+static bool g_depEsYt = true;
+static const char* g_depMsg = "";
+static const char* g_depTit = "";
+static LRESULT CALLBACK ProcDep(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_CREATE: {
+        HWND txt = CreateWindowExW(0, L"STATIC", Utf8AWide(g_depMsg).c_str(),
+            WS_CHILD | WS_VISIBLE, 12, 12, 356, 40, hWnd, nullptr, g_hInst, nullptr);
+        HWND bSi = CreateWindowExW(0, L"BUTTON", Utf8AWide(g_T->btnSi).c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON | BS_DEFPUSHBUTTON, 12, 62, 92, 30, hWnd,
+            (HMENU)1, g_hInst, nullptr);
+        HWND bNo = CreateWindowExW(0, L"BUTTON", Utf8AWide(g_T->btnNo).c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 112, 62, 92, 30, hWnd,
+            (HMENU)2, g_hInst, nullptr);
+        HWND bEx = CreateWindowExW(0, L"BUTTON", Utf8AWide(g_T->btnExaminar).c_str(),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON, 212, 62, 120, 30, hWnd,
+            (HMENU)3, g_hInst, nullptr);
+        AplicarFuente(txt); AplicarFuente(bSi); AplicarFuente(bNo); AplicarFuente(bEx);
+        SetFocus(bSi);
+        return 0;
+    }
+    case WM_ERASEBKGND: {
+        RECT r; GetClientRect(hWnd, &r);
+        FillRect((HDC)wParam, &r, g_brFondo ? g_brFondo : (HBRUSH)(COLOR_BTNFACE + 1));
+        return 1;
+    }
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN:
+        return (LRESULT)TemaColorControl(msg, wParam);
+    case WM_COMMAND: {
+        int id = LOWORD(wParam);
+        if (id == 1) { g_respuestaDep = 1; DestroyWindow(hWnd); }
+        else if (id == 2) { g_respuestaDep = 0; DestroyWindow(hWnd); }
+        else if (id == 3) {
+            wchar_t rutaW[MAX_PATH] = {0};
+            OPENFILENAMEW ofn = {0};
+            ofn.lStructSize = sizeof(ofn);
+            ofn.hwndOwner = hWnd;
+            ofn.lpstrFilter = g_depEsYt ? L"yt-dlp.exe\0yt-dlp.exe\0*.exe\0*.exe\0" : L"ffmpeg.exe\0ffmpeg.exe\0*.exe\0*.exe\0";
+            ofn.lpstrFile = rutaW;
+            ofn.nMaxFile = MAX_PATH;
+            ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&ofn)) {
+                char ruta[MAX_PATH] = {0};
+                WideCharToMultiByte(CP_ACP, 0, rutaW, -1, ruta, MAX_PATH, nullptr, nullptr);
+                if (g_depEsYt) g_rutaYtDlp = ruta; else g_rutaFfmpeg = ruta;
+                GuardarConfig();
+                int estado = EstadoDependencia(g_depEsYt ? RutaYtDlp() : RutaFfmpeg(),
+                                               g_depEsYt ? "--version" : "-version");
+                if (estado == 0) { g_respuestaDep = 2; DestroyWindow(hWnd); }
+            }
+        }
+        return 0;
+    }
+    case WM_CLOSE: g_respuestaDep = 0; DestroyWindow(hWnd); return 0;
+    }
+    return DefWindowProcA(hWnd, msg, wParam, lParam);
+}
+static int PreguntarDependencia(bool esYt, const char* msg, const char* tit) {
+    static bool registrada = false;
+    if (!registrada) {
+        WNDCLASSA wc = {0};
+        wc.lpfnWndProc = ProcDep;
+        wc.hInstance = g_hInst;
+        wc.lpszClassName = "VentanaDep";
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        RegisterClassA(&wc);
+        registrada = true;
+    }
+    g_depEsYt = esYt; g_depMsg = msg; g_depTit = tit; g_respuestaDep = 0;
+    RECT r; GetWindowRect(g_hMain, &r);
+    int ancho = 380, alto = 140;
+    int x = r.left + ((r.right - r.left) - ancho) / 2;
+    int y = r.top + ((r.bottom - r.top) - alto) / 2;
+    HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME, L"VentanaDep", Utf8AWide(tit).c_str(),
+        WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, ancho, alto, g_hMain, nullptr, g_hInst, nullptr);
+    if (!h) return 0;
+    ShowWindow(h, SW_SHOW); UpdateWindow(h);
+    EnableWindow(g_hMain, FALSE);
+    MSG m;
+    while (IsWindow(h) && GetMessageA(&m, nullptr, 0, 0) > 0) {
+        if (!IsDialogMessageA(h, &m)) { TranslateMessage(&m); DispatchMessageA(&m); }
+    }
+    EnableWindow(g_hMain, TRUE);
+    SetFocus(g_hMain);
+    return g_respuestaDep;
+}
+
 static void AlPulsarDescargar() {
     if (g_hHilo) return;  // ya hay una descarga en curso
     char texto[8192];
@@ -2631,23 +2862,23 @@ static void AlPulsarDescargar() {
     }
     std::string exeDir = CarpetaExe();
     // No basta con que el archivo exista: se comprueba que funcione.
-    int estadoYt = EstadoDependencia(exeDir + "\\yt-dlp.exe", "--version");
-    int estadoFf = EstadoDependencia(exeDir + "\\ffmpeg.exe", "-version");
+    int estadoYt = EstadoDependencia(RutaYtDlp(), "--version");
+    int estadoFf = EstadoDependencia(RutaFfmpeg(), "-version");
     bool faltaYt = estadoYt != 0;
     bool faltaFf = estadoFf != 0;
     if (faltaYt) {
         const char* msg = estadoYt == 1 ? g_T->faltaYtDlp : g_T->rotoYtDlp;
         const char* tit = estadoYt == 1 ? g_T->tituloFaltaYtDlp : g_T->tituloRotoYtDlp;
-        if (MessageBoxW(g_hMain, Utf8AWide(msg).c_str(), Utf8AWide(tit).c_str(),
-                        MB_YESNO | MB_ICONQUESTION) != IDYES)
-            return;
+        int r = PreguntarDependencia(true, msg, tit);
+        if (r == 0) return;
+        if (r == 2) faltaYt = false;
     }
     if (faltaFf) {
         const char* msg = estadoFf == 1 ? g_T->faltaFfmpeg : g_T->rotoFfmpeg;
         const char* tit = estadoFf == 1 ? g_T->tituloFaltaFfmpeg : g_T->tituloRotoFfmpeg;
-        if (MessageBoxW(g_hMain, Utf8AWide(msg).c_str(), Utf8AWide(tit).c_str(),
-                        MB_YESNO | MB_ICONQUESTION) != IDYES)
-            return;
+        int r = PreguntarDependencia(false, msg, tit);
+        if (r == 0) return;
+        if (r == 2) faltaFf = false;
     }
 
     DatosTrabajo* d = new DatosTrabajo();

@@ -65,7 +65,7 @@ The whole window can be used with the keyboard only:
   downloading, which number it is and the percentage (for example:
   "Downyt - Downloading video: Song title - 45%").
 - The Options window is also Tab navigable: folder, **Browse...**,
-  quality, language, theme, **Donate to support development**,
+  quality, language, theme, yt-dlp path, ffmpeg path, **Donate to support development**,
   **Check for updates**, **About**, **Report a problem**,
   **OK** and **Cancel**.
 - The yes/no questions (missing yt-dlp or ffmpeg, closing with
@@ -76,8 +76,8 @@ The whole window can be used with the keyboard only:
 
 On first run, the program follows the Windows language: Spanish,
 English, French, German, Arabic, Chinese or Portuguese. In **Options**
-there is a language picker (**Español**, **English**, **Français**,
-**Deutsch**, **العربية**, **中文**, **Português**) that applies
+there is a language picker (**System language**, **Deutsch**, **English**, **Español**,
+**Français**, **Português**, **العربية**, **中文**) that applies
 immediately and is saved. Every text in the window, the messages and
 the prompts exists in all seven languages.
 
@@ -89,7 +89,9 @@ The program needs two files next to the `.exe` to work:
 - `ffmpeg.exe` — converts the audio to MP3.
 
 If either is missing when you press **Download**, the program asks
-whether to download it now. Say yes and it downloads it by itself:
+whether to download it now, with **Yes**, **No** and **Browse...**
+options. Browse lets you pick a copy you already have on your PC.
+Say yes and it downloads it by itself:
 
 - yt-dlp is downloaded from its official GitHub page.
 - ffmpeg is downloaded from gyan.dev ("essentials" build) and
@@ -145,8 +147,11 @@ The **Options** button opens a window with eight things:
 - **Download folder**: where the MP3s are saved. Press **Browse...**
   to pick another folder.
 - **MP3 quality**: 128, 192, 256 or 320 kbps (192 by default).
-- **Language**: Español, English, Français, Deutsch, العربية, 中文
-  or Português (applies immediately).
+- **Language**: System language, Deutsch, English, Español,
+  Français, Português, العربية or 中文 (applies immediately).
+- **yt-dlp.exe path** and **ffmpeg.exe path**: browse for copies you
+  already have on your PC, or leave them empty to use the copies
+  next to Downyt.exe.
 - **Theme**: System, Light or Dark (applies immediately).
 - **Donate to support development**: if you like Downyt, you can buy me a coffee on Ko-fi.
 - **Check for updates**: checks whether a new version is available and, if there is one, asks whether to download and install it.

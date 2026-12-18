@@ -78,8 +78,8 @@ Toda la ventana se puede usar solo con el teclado:
 
 La primera vez, el programa usa el idioma de Windows: español,
 inglés, francés, alemán, árabe, chino o portugués. En **Opciones**
-hay un selector de idioma (**Español**, **English**, **Français**,
-**Deutsch**, **العربية**, **中文**, **Português**) que se aplica al
+hay un selector de idioma (**Idioma del sistema**, **Deutsch**, **English**, **Español**,
+**Français**, **Português**, **العربية**, **中文**) que se aplica al
 momento y se guarda. Todos los textos de la ventana, los mensajes y
 los avisos existen en los siete idiomas.
 
@@ -91,7 +91,9 @@ El programa necesita dos archivos junto al `.exe` para funcionar:
 - `ffmpeg.exe` — convierte el audio a MP3.
 
 Si falta alguno al pulsar **Descargar**, el programa pregunta si quieres
-descargarlo ahora. Di que sí y lo descarga solo:
+descargarlo ahora, con opciones **Sí**, **No** y **Examinar...**.
+Examinar te deja elegir una copia que ya tengas en tu PC.
+Di que sí y lo descarga solo:
 
 - yt-dlp se descarga de su página oficial en GitHub.
 - ffmpeg se descarga de gyan.dev (versión "essentials") y se extrae solo.
@@ -145,8 +147,11 @@ El botón **Opciones** abre una ventana con ocho cosas:
 - **Carpeta de descargas**: donde se guardan los MP3. Pulsa
   **Examinar...** para elegir otra carpeta.
 - **Calidad MP3**: 128, 192, 256 o 320 kbps (por defecto 192).
-- **Idioma**: Español, English, Français, Deutsch, العربية, 中文
-  o Português (se aplica al momento).
+- **Idioma**: Idioma del sistema, Deutsch, English, Español,
+  Français, Português, العربية o 中文 (se aplica al momento).
+- **Ruta de yt-dlp.exe** y **Ruta de ffmpeg.exe**: examina para elegir
+  copias que ya tengas en tu PC, o déjalas vacías para usar las copias
+  junto a Downyt.exe.
 - **Tema**: Sistema, Claro u Oscuro (se aplica al momento).
 - **Donar para apoyar el desarrollo**: si te gusta Downyt, puedes invitarme un café en Ko-fi.
 - **Buscar actualizaciones**: comprueba si hay una versión nueva y, si la hay, pregunta si quieres descargarla e instalarla.
