@@ -42,6 +42,7 @@
 #include <knownfolders.h>
 #include <shlwapi.h>
 #include <urlmon.h>
+#include <wininet.h>
 #include <uxtheme.h>
 #include <objbase.h>
 #include <string>
@@ -87,7 +88,7 @@
 #define WM_APP_FIN      (WM_APP + 2)  // wParam = 1 éxito / 0 error, lParam = char* mensaje (hay que liberarlo con free)
 #define WM_APP_ACTUALIZACION (WM_APP + 3)  // lParam = DatosActualizacion* (hay que liberarlo con delete)
 
-static const char* VERSION_APP = "1.0.5";
+static const char* VERSION_APP = "1.0.6";
 static const char* URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
 static const char* URL_FFMPEG_ZIP = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
 static const char* URL_API_ACTUALIZACIONES = "https://api.github.com/repos/Nadayy/Downyt/releases/latest";
@@ -245,7 +246,7 @@ struct Textos {
     const char* rotoFfmpeg;
     const char* tituloRotoFfmpeg;
     const char* actualizando;
-    const char* hayActualizacion;   // "Hay una versión nueva: %s. ¿Descargarla e instalarla ahora?"
+    const char* hayActualizacion;   // "Hay una versión nueva: %s. ¿Actualizar ahora?"
     const char* tituloActualizacion;
     const char* sinActualizacion;
     const char* errorActualizacion;
@@ -322,7 +323,7 @@ static const Textos TEXTOS_ES = {
     "ffmpeg está roto o no funciona. ¿Descargarlo de nuevo?",
     "ffmpeg roto",
     "Buscando actualizaciones...",
-    "Hay una versión nueva: %s. ¿Descargarla e instalarla ahora?",
+    "Hay una versión nueva: %s. ¿Actualizar ahora?",
     "Actualización",
     "Ya tienes la versión más reciente.",
     "No se pudo comprobar si hay actualizaciones. Revisa tu conexión a internet.",
@@ -399,7 +400,7 @@ static const Textos TEXTOS_EN = {
     "ffmpeg is broken or does not work. Download it again?",
     "ffmpeg broken",
     "Checking for updates...",
-    "A new version is available: %s. Download and install it now?",
+    "A new version is available: %s. Update now?",
     "Update",
     "You already have the latest version.",
     "Could not check for updates. Check your internet connection.",
@@ -476,7 +477,7 @@ static const Textos TEXTOS_FR = {
     "ffmpeg est cassé ou ne fonctionne pas. Le télécharger à nouveau ?",
     "ffmpeg cassé",
     "Recherche de mises à jour...",
-    "Une nouvelle version est disponible : %s. La télécharger et l'installer maintenant ?",
+    "Une nouvelle version est disponible : %s. Mettre à jour maintenant ?",
     "Mise à jour",
     "Vous avez déjà la dernière version.",
     "Impossible de vérifier les mises à jour. Vérifiez votre connexion internet.",
@@ -553,7 +554,7 @@ static const Textos TEXTOS_DE = {
     "ffmpeg ist beschädigt oder funktioniert nicht. Erneut herunterladen?",
     "ffmpeg beschädigt",
     "Es wird nach Updates gesucht...",
-    "Eine neue Version ist verfügbar: %s. Jetzt herunterladen und installieren?",
+    "Eine neue Version ist verfügbar: %s. Jetzt aktualisieren?",
     "Update",
     "Sie haben bereits die neueste Version.",
     "Updates konnten nicht geprüft werden. Überprüfen Sie Ihre Internetverbindung.",
@@ -630,7 +631,7 @@ static const Textos TEXTOS_AR = {
     "ffmpeg معطوب أو لا يعمل. هل تريد تنزيله مرة أخرى؟",
     "ffmpeg معطوب",
     "جارٍ التحقق من وجود تحديثات...",
-    "يتوفر إصدار جديد: %s. هل تريد تنزيله وتثبيته الآن؟",
+    "يتوفر إصدار جديد: %s. هل تريد التحديث الآن؟",
     "تحديث",
     "لديك بالفعل أحدث إصدار.",
     "تعذّر التحقق من وجود تحديثات. تحقق من اتصالك بالإنترنت.",
@@ -707,7 +708,7 @@ static const Textos TEXTOS_ZH = {
     "ffmpeg 已损坏或无法使用。重新下载吗？",
     "ffmpeg 已损坏",
     "正在检查更新...",
-    "有新版本：%s。现在下载并安装吗？",
+    "有新版本：%s。现在更新吗？",
     "更新",
     "你已拥有最新版本。",
     "无法检查更新。请检查网络连接。",
@@ -784,7 +785,7 @@ static const Textos TEXTOS_PT = {
     "O ffmpeg está quebrado ou não funciona. Baixar novamente?",
     "ffmpeg quebrado",
     "Buscando atualizações...",
-    "Há uma versão nova: %s. Baixar e instalar agora?",
+    "Há uma versão nova: %s. Atualizar agora?",
     "Atualização",
     "Você já tem a versão mais recente.",
     "Não foi possível verificar se há atualizações. Verifique sua conexão com a internet.",
@@ -2246,10 +2247,38 @@ struct DatosActualizacion {
 static std::string BuscarEnlaceDescarga(const std::string& contenido, size_t desde) {
     size_t u = contenido.find("\"browser_download_url\"", desde);
     if (u == std::string::npos) return "";
-    size_t c = contenido.find('"', u + 21);
+    size_t c = contenido.find('"', u + 22);
     size_t d = c == std::string::npos ? std::string::npos : contenido.find('"', c + 1);
     if (c == std::string::npos || d == std::string::npos) return "";
     return contenido.substr(c + 1, d - c - 1);
+}
+
+
+// Descarga un archivo con WinINet, sin caché: URLDownloadToFile puede
+// fallar con los enlaces de GitHub, que redirigen a otro servidor.
+static DWORD g_errorDescarga = 0;
+static DWORD g_estadoDescarga = 0;
+static bool DescargarArchivoHttp(const std::string& url, const std::string& destino) {
+    g_errorDescarga = 0; g_estadoDescarga = 0;
+    HINTERNET sesion = InternetOpenA("Downyt", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
+    if (!sesion) { g_errorDescarga = GetLastError(); return false; }
+    HINTERNET h = InternetOpenUrlA(sesion, url.c_str(), nullptr, 0,
+        INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE, 0);
+    if (!h) { g_errorDescarga = GetLastError(); InternetCloseHandle(sesion); return false; }
+    DWORD estado = 0, tamEstado = sizeof(estado);
+    HttpQueryInfoA(h, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &estado, &tamEstado, nullptr);
+    g_estadoDescarga = estado;
+    if (estado != 200) { InternetCloseHandle(h); InternetCloseHandle(sesion); return false; }
+    FILE* f = fopen(destino.c_str(), "wb");
+    if (!f) { g_errorDescarga = GetLastError(); InternetCloseHandle(h); InternetCloseHandle(sesion); return false; }
+    char buf[16384]; DWORD leidos = 0; bool ok = true;
+    while (InternetReadFile(h, buf, sizeof(buf), &leidos) && leidos > 0) {
+        if (fwrite(buf, 1, leidos, f) != leidos) { ok = false; break; }
+    }
+    fclose(f);
+    InternetCloseHandle(h); InternetCloseHandle(sesion);
+    if (!ok) DeleteFileA(destino.c_str());
+    return ok;
 }
 
 // Pregunta a la API de GitHub cuál es la última versión y la compara
@@ -2262,8 +2291,7 @@ static ResultadoActualizacion ConsultarActualizacion(std::string& etiqueta, std:
     GetTempPathA(MAX_PATH, tmp);
     std::string json = std::string(tmp) + "downyt_update.json";
     DeleteFileA(json.c_str());
-    HRESULT hr = URLDownloadToFileA(nullptr, URL_API_ACTUALIZACIONES, json.c_str(), 0, nullptr);
-    if (FAILED(hr) || !ExisteArchivo(json)) return ACT_ERROR;
+    if (!DescargarArchivoHttp(URL_API_ACTUALIZACIONES, json) || !ExisteArchivo(json)) return ACT_ERROR;
     FILE* f = fopen(json.c_str(), "rb");
     std::string contenido;
     if (f) {
@@ -2318,11 +2346,11 @@ static void InstalarActualizacion(HWND hWnd, const std::string& etiqueta, const 
     ActualizarTitulo(-1, g_T->descargandoActualizacion);
     if (g_hMain) UpdateWindow(g_hMain);
     DeleteFileA(nuevo.c_str());
-    HRESULT hr = URLDownloadToFileA(nullptr, urlDescarga.c_str(), nuevo.c_str(), 0, nullptr);
-    if (FAILED(hr) || !ExisteArchivo(nuevo)) {
+    if (!DescargarArchivoHttp(urlDescarga, nuevo) || !ExisteArchivo(nuevo)) {
         if (MessageBoxW(hWnd, Utf8AWide(g_T->errorDescargaActualizacion).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
                         MB_YESNO | MB_ICONWARNING) == IDYES)
             ShellExecuteA(hWnd, "open", URL_LANZAMIENTOS, nullptr, nullptr, SW_SHOWNORMAL);
+        ActualizarTitulo(-1);
         return;
     }
     FILE* f = fopen(bat.c_str(), "w");
@@ -2330,6 +2358,7 @@ static void InstalarActualizacion(HWND hWnd, const std::string& etiqueta, const 
         if (MessageBoxW(hWnd, Utf8AWide(g_T->errorDescargaActualizacion).c_str(), Utf8AWide(g_T->tituloActualizacion).c_str(),
                         MB_YESNO | MB_ICONWARNING) == IDYES)
             ShellExecuteA(hWnd, "open", URL_LANZAMIENTOS, nullptr, nullptr, SW_SHOWNORMAL);
+        ActualizarTitulo(-1);
         return;
     }
     fprintf(f, "@echo off\n");

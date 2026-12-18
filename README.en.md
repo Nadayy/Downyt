@@ -107,11 +107,11 @@ In **Options** there are four more buttons:
 
 - **Check for updates**: checks whether a new version is available
   on GitHub (Nadayy/Downyt repository). If there is one, it asks
-  whether to download and install it: it downloads it, closes Downyt,
-  installs it and reopens it with the new version. If there is no
+  whether to update: it downloads the new version, closes Downyt,
+  replaces itself and reopens with the new version. If there is no
   connection or the repository does not exist yet, it says the check
   could not be done. Downyt also checks for a new version on its own
-  when it starts, and asks whether to download and install it if
+  when it starts, and asks whether to update if
   there is one.
 - **Donate to support development**: if you like Downyt, you can buy me a coffee on Ko-fi (ko-fi.com/naday).
 - **About**: shows the Downyt version and a short description.
@@ -154,7 +154,7 @@ The **Options** button opens a window with eight things:
   next to Downyt.exe.
 - **Theme**: System, Light or Dark (applies immediately).
 - **Donate to support development**: if you like Downyt, you can buy me a coffee on Ko-fi.
-- **Check for updates**: checks whether a new version is available and, if there is one, asks whether to download and install it.
+- **Check for updates**: checks whether a new version is available and, if there is one, asks whether to update.
 - **About**: shows the Downyt version and a short description.
 - **Report a problem**: opens the GitHub page where problems can be reported.
 

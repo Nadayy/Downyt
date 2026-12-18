@@ -108,11 +108,11 @@ En **Opciones** hay cuatro botones más:
 
 - **Buscar actualizaciones**: comprueba si hay una versión nueva en
   GitHub (repositorio Nadayy/Downyt). Si la hay, pregunta si quieres
-  descargarla e instalarla: la descarga, cierra Downyt, la instala y
+  actualizar: descarga la versión nueva, cierra Downyt, se reemplaza y
   vuelve a abrirlo con la versión nueva. Si no hay conexión o el
   repositorio todavía no existe, avisa de que no se pudo comprobar.
   Downyt también comprueba solo si hay una versión nueva al abrirlo y,
-  si la hay, te pregunta si quieres descargarla e instalarla.
+  si la hay, te pregunta si quieres actualizar.
 - **Donar para apoyar el desarrollo**: si te gusta Downyt, puedes invitarme un café en Ko-fi (ko-fi.com/naday).
 - **Acerca de**: muestra la versión de Downyt y una descripción corta.
 - **Reportar un problema**: abre la página de GitHub donde se pueden
@@ -154,7 +154,7 @@ El botón **Opciones** abre una ventana con ocho cosas:
   junto a Downyt.exe.
 - **Tema**: Sistema, Claro u Oscuro (se aplica al momento).
 - **Donar para apoyar el desarrollo**: si te gusta Downyt, puedes invitarme un café en Ko-fi.
-- **Buscar actualizaciones**: comprueba si hay una versión nueva y, si la hay, pregunta si quieres descargarla e instalarla.
+- **Buscar actualizaciones**: comprueba si hay una versión nueva y, si la hay, pregunta si quieres actualizar.
 - **Acerca de**: muestra la versión de Downyt y una descripción corta.
 - **Reportar un problema**: abre la página de GitHub donde se pueden avisar problemas.
 
